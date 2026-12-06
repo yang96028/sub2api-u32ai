@@ -103,6 +103,16 @@ class GitHubTests(unittest.TestCase):
         with self.assertRaisesRegex(u.Rejected, "repository_visibility_or_identity_mismatch"):
             github.release(SITE, TAG, PIN)
 
+    def test_public_catalog_can_fetch_without_sending_a_credential(self):
+        with self.assertRaisesRegex(u.Rejected, "invalid_credential"):
+            u.GitHub(None)
+        github = u.GitHub(None, public_u32_catalog=True)
+        response = io.BytesIO(b'{}')
+        response.status = 200
+        github.opener.open = Mock(return_value=response)
+        self.assertEqual(github.fetch("/repos/" + u.PUBLIC_U32_CATALOG), {})
+        self.assertIsNone(github.opener.open.call_args.args[0].get_header("Authorization"))
+
     def test_wrong_release_metadata(self):
         key = f"{BASE}/releases/tags/{TAG}"
         for bad in (dict(draft=True), dict(prerelease=True), dict(tag_name=OLD), dict(published_at=None),

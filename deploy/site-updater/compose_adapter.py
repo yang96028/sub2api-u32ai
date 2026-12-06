@@ -31,6 +31,7 @@ from deployment import Build, JOB_ID
 from updater import DIGEST, Rejected, matches, require
 
 HEX = r"[0-9a-f]{64}"
+SCHEMA_KEY = "SiteUpdaterLabSchemaFingerprint"
 NAME = r"[a-z][a-z0-9_-]{0,62}"
 MIGRATIONS = """SELECT coalesce(json_agg(json_build_array(filename, checksum)
     ORDER BY filename COLLATE "C"), '[]'::json)::text FROM public.schema_migrations"""
@@ -195,25 +196,29 @@ class ComposeAdapter:
         c = self.c
         model = _json(self._compose(build, "config", "--format", "json", strict=True))
         require(isinstance(model, dict) and model.get("name") == c.project
-                and isinstance(model.get("services"), dict), "lab_compose_invalid")
+                and isinstance(model.get("services"), dict), "lab_compose_project_invalid")
         services = model["services"]
         for spec in services.values():
             require(isinstance(spec, dict) and not any(spec.get(k) for k in (
                 "build", "privileged", "devices", "network_mode", "pid", "ipc", "secrets", "configs",
-                "develop", "volumes_from", "use_api_socket")), "lab_compose_invalid")
+                "develop", "volumes_from", "use_api_socket")), "lab_compose_service_invalid")
             require(all(isinstance(m, dict) and m.get("type") == "volume" for m in spec.get("volumes", []))
                     and all(isinstance(p, dict) and p.get("host_ip") in ("127.0.0.1", "::1")
-                            for p in spec.get("ports", [])), "lab_compose_invalid")
+                            for p in spec.get("ports", [])), "lab_compose_exposure_invalid")
         for section in ("networks", "volumes"):
             require(all(isinstance(v, dict) and not v.get("external") and not v.get("driver_opts")
                         and str(v.get("name", "")).startswith(c.project + "_")
                         and v.get("driver") in (None, "local" if section == "volumes" else "bridge")
-                        for v in model.get(section, {}).values()), "lab_compose_invalid")
+                        for v in model.get(section, {}).values()), "lab_compose_resources_invalid")
         app, db = services.get(c.app, {}), services.get(c.postgres, {})
         db_ref = db.get("image")
-        require(app.get("image") == self._reference(build)
-                and not any(k in app for k in ("entrypoint", "command", "healthcheck", "volumes"))
-                and matches(r"[a-z0-9][a-z0-9./_-]*@" + DIGEST, db_ref), "lab_compose_invalid")
+        require(app.get("image") == self._reference(build), "lab_compose_app_image_invalid")
+        # Some Compose versions render inherited image defaults explicitly as null.
+        # An empty command/entrypoint list is an override, so still reject it.
+        require(all(app.get(k) is None for k in ("entrypoint", "command", "healthcheck"))
+                and app.get("volumes") in (None, []), "lab_compose_app_override_invalid")
+        require(matches(r"[a-z0-9][a-z0-9./_:-]*@" + DIGEST, db_ref),
+                "lab_compose_db_image_invalid")
         self._app_db(app.get("environment"))
         return model
 
@@ -329,10 +334,15 @@ class ComposeAdapter:
                 and matches(r"[0-9A-Za-z_.-]+\.sql", r[0]) and matches(HEX, r[1]) for r in rows)
                 and len({r[0] for r in rows}) == len(rows), "lab_migrations_invalid")
         schema = self._pg(db[0], "pg_dump", "--schema-only", "--format=plain", "--lock-wait-timeout=5s",
-                          "--restrict-key=SiteUpdaterLabSchemaFingerprint", timeout=60)
-        require(b"-- PostgreSQL database dump complete" in schema and self._database() == db
-                and _json(self._query(db[0], MIGRATIONS)) == rows,
-                "lab_schema_unverified")
+                          "--restrict-key=" + SCHEMA_KEY, timeout=60)
+        # Validate pg_dump's matching control records, not a human-readable
+        # footer comment whose wording may change between PostgreSQL builds.
+        key = SCHEMA_KEY.encode("ascii")
+        lines = schema.strip().splitlines()
+        require(b"\\restrict " + key in lines and bool(lines) and lines[-1] == b"\\unrestrict " + key,
+                "lab_schema_dump_incomplete")
+        require(self._database() == db, "lab_database_replaced")
+        require(_json(self._query(db[0], MIGRATIONS)) == rows, "lab_migration_ledger_changed")
         return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode() + b"\0" + schema).hexdigest()
 
     def _model_hash(self, build):

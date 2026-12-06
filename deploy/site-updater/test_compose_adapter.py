@@ -21,7 +21,7 @@ IMAGE = "ghcr.io/yang96028/sub2api-u32ai"
 OLD = Build(SITE, "v2.26.0-u32ai.1", IMAGE, digest("a"), "1" * 40)
 NEW = Build(SITE, "v2.26.0-u32ai.2", IMAGE, digest("b"), "2" * 40)
 OTHER = Build("x32ai", "v2.26.0-x32ai.2", "ghcr.io/yang96028/sub2api-x32ai", digest("b"), "2" * 40)
-DB = "postgres@" + digest("c")
+DB = "registry.example:5000/postgres@" + digest("c")
 APP_ENV = {"DATABASE_HOST": "postgres", "DATABASE_PORT": "5432", "DATABASE_DBNAME": "labdb", "DATABASE_USER": "postgres"}
 MIGRATIONS = b'[["001_lab.sql","' + b"3" * 64 + b'"]]'
 SCHEMA = b"\\restrict SiteUpdaterLabSchemaFingerprint\nCREATE TABLE fixture (id integer);\n\\unrestrict SiteUpdaterLabSchemaFingerprint\n"
@@ -224,7 +224,7 @@ class AdapterTest(unittest.TestCase):
             self.adapter.switch(NEW)
 
     def test_failed_or_truncated_backups_never_switch(self):
-        for attribute, code in (("bad_archive", "lab_backup_invalid"), ("bad_restore", "lab_command_failed")):
+        for attribute, code in (("bad_archive", "lab_backup_invalid"), ("bad_restore", "lab_pg_restore_failed")):
             with self.subTest(attribute=attribute):
                 setattr(self.runner, attribute, True)
                 self.assertEqual(self.engine.run("upgrade", NEW.version)["code"], code)

@@ -32,6 +32,7 @@ from updater import DIGEST, Rejected, matches, require
 
 HEX = r"[0-9a-f]{64}"
 SCHEMA_KEY = "SiteUpdaterLabSchemaFingerprint"
+DB_IMAGE = r"[a-z0-9][a-z0-9./_:-]*@" + DIGEST
 NAME = r"[a-z][a-z0-9_-]{0,62}"
 MIGRATIONS = """SELECT coalesce(json_agg(json_build_array(filename, checksum)
     ORDER BY filename COLLATE "C"), '[]'::json)::text FROM public.schema_migrations"""
@@ -173,7 +174,21 @@ class ComposeAdapter:
                                     timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
             raise Rejected("lab_command_timeout") from None
-        require(result.returncode == 0 and (not strict or not result.stderr), "lab_command_failed")
+        if result.returncode != 0 or (strict and result.stderr):
+            # Fixed operation names, never command arguments or stderr: those
+            # can contain database settings or credentials.
+            kind = {
+                ("compose",): "compose",
+                ("image", "pull"): "image_pull",
+                ("info",): "docker_info",
+                ("container", "ls"): "container_list",
+            }
+            operation = kind.get(args[:2], kind.get(args[:1], "command"))
+            if args[:1] == ("exec",):
+                tool = args[3] if len(args) > 3 and args[1] == "-i" else args[2]
+                operation = {"pg_dump": "pg_dump", "pg_restore": "pg_restore", "psql": "psql",
+                             "/app/sub2api": "app_version"}.get(tool, "command")
+            raise Rejected(f"lab_{operation}_failed")
         return result.stdout
 
     def _compose(self, build, *args, **kwargs):
@@ -217,7 +232,7 @@ class ComposeAdapter:
         # An empty command/entrypoint list is an override, so still reject it.
         require(all(app.get(k) is None for k in ("entrypoint", "command", "healthcheck"))
                 and app.get("volumes") in (None, []), "lab_compose_app_override_invalid")
-        require(matches(r"[a-z0-9][a-z0-9./_:-]*@" + DIGEST, db_ref),
+        require(matches(DB_IMAGE, db_ref),
                 "lab_compose_db_image_invalid")
         self._app_db(app.get("environment"))
         return model
@@ -312,7 +327,7 @@ class ComposeAdapter:
     def _database(self):
         info = self._container(self.c.postgres)
         ref = info["Config"].get("Image")
-        require(matches(r"[a-z0-9][a-z0-9./_-]*@" + DIGEST, ref)
+        require(matches(DB_IMAGE, ref)
                 and self._image_id(ref) == info.get("Image"), "lab_database_image_mismatch")
         started = info["State"].get("StartedAt")
         require(isinstance(started, str) and started, "lab_database_identity_invalid")

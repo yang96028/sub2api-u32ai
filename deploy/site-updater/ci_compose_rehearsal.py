@@ -42,6 +42,9 @@ def run(args):
                            for idx, digest in enumerate((args.baseline, args.candidate), 1)]
     probe = RegistryFixtureAdapter(config, {baseline: "0" * 64}, args.registry)
     probe.verify(baseline)
+    db_id = probe._database()[0]
+    probe._query(db_id, "CREATE TABLE updater_rehearsal_witness (value text PRIMARY KEY)")
+    probe._query(db_id, "INSERT INTO updater_rehearsal_witness VALUES ('before-upgrade')")
     schema = probe.migration_state()
     # Qualify the second digest independently before allowing use of the engine.
     # This uses the disposable fixture only; it is not the deployment under test.
@@ -64,11 +67,16 @@ def run(args):
         deadline = time.monotonic() + 350
         while time.monotonic() < deadline:
             state = bridge.dispatch({"op": "deployment-status"})
-            if state["deployment_job"]["phase"] == expected:
+            # The journal can report a terminal phase just before the bridge
+            # publishes its updated reference version and clears the pending job.
+            if (state["deployment_job"]["phase"] == expected
+                    and state["rollback_target"] == (baseline.version if op == "upgrade" else None)
+                    and inspection.config["reference_version"] == build.version):
                 break
             # Do not mistake a previous successful journal entry for this result.
             if state["deployment_job"]["phase"] in ("error", "rejected", "failed_before_switch", "manual_intervention", "rolled_back"):
-                raise RuntimeError(state)
+                raise RuntimeError({"status": state, "phases": [json.loads(line)["phase"]
+                                    for line in journal.path.read_text().splitlines()]})
             time.sleep(1)
         else:
             raise RuntimeError(state)
@@ -77,6 +85,12 @@ def run(args):
         require(set(json.loads((files / "verified.json").read_text())) == {"database.dump", "compose.json"}
                 and Build.read(adapter.current(), args.site) == build and adapter.migration_state() == schema,
                 "fixture_verification_failed")
+        expected_rows = b"before-upgrade" if op == "upgrade" else b"after-upgrade\nbefore-upgrade"
+        require(adapter._database()[0] == db_id
+                and adapter._query(db_id, 'SELECT value FROM updater_rehearsal_witness ORDER BY value COLLATE "C"').strip() == expected_rows,
+                "fixture_database_writes_lost")
+        if op == "upgrade":
+            adapter._query(db_id, "INSERT INTO updater_rehearsal_witness VALUES ('after-upgrade')")
         # Recreate the bridge and recover the actual version/status from disk.
         inspection = FixtureInspection(baseline, pins)
         bridge = DeploymentBridge(inspection, engine)
@@ -84,7 +98,7 @@ def run(args):
         require(status["deployment_job"]["job"] == job["job"]
                 and status["rollback_target"] == (baseline.version if op == "upgrade" else None)
                 and inspection.config["reference_version"] == build.version, "fixture_restart_failed")
-        print(f"Compose {op}: {expected}; verified digest, unchanged schema, backup receipt and persisted job", flush=True)
+        print(f"Compose {op}: {expected}; verified digest, unchanged schema, backup receipt, persisted job and preserved database writes", flush=True)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,11 @@ else
   [[ -z "$public" ]]
   existing_package=0
 fi
+if [[ "${1:-}" == --preflight-only ]]; then
+  echo 'Registry privacy preflight passed.'
+  exit 0
+fi
+[[ $# == 0 ]] || exit 2
 # Confirm API access first; a failed lookup is not proof a tag is absent.
 gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].tag_name' > known-releases
 if grep -Fxq "$VERSION" known-releases; then echo 'Release already exists; no overwrite' >&2; exit 1; fi

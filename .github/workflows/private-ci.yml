@@ -1,0 +1,33 @@
+name: Private CI
+on:
+  push:
+    branches: [codex/u32ai-private-release-bootstrap]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  private-ci:
+    if: (github.repository == 'yang96028/sub2api-u32ai-private' || github.repository == 'yang96028/sub2api-u32ai') || github.repository == 'yang96028/sub2api-x32ai-private'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 deploy/private-release/release.py lint
+          python3 -B -m unittest discover -s deploy/private-release
+          python3 -B -m unittest discover -s deploy/site-updater
+      - name: Build and smoke-test the disposable baseline
+        run: |
+          repo=${GITHUB_REPOSITORY##*/}
+          site=${repo#sub2api-}
+          site=${site%-private}
+          bash deploy/private-release/build-smoke.sh "v2.26.0-$site.1" "$repo" "$GITHUB_SHA"
+      - name: Rehearse digest upgrade and rollback on an isolated Compose stack
+        run: |
+          repo=${GITHUB_REPOSITORY##*/}
+          site=${repo#sub2api-}
+          bash deploy/site-updater/ci-compose-rehearsal.sh "${site%-private}" "$GITHUB_SHA"

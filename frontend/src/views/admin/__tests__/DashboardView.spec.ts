@@ -6,7 +6,8 @@ import type { DashboardStats } from '@/types'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import DashboardView from '../DashboardView.vue'
 
-const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getConcurrencySummary } = vi.hoisted(() => ({
+const { getStats, getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getConcurrencySummary } = vi.hoisted(() => ({
+  getStats: vi.fn(),
   getSnapshotV2: vi.fn(),
   getUserUsageTrend: vi.fn(),
   getUserSpendingRanking: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: { getConcurrencySummary },
     dashboard: {
+      getStats,
       getSnapshotV2,
       getUserUsageTrend,
       getUserSpendingRanking
@@ -131,14 +133,15 @@ describe('admin DashboardView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
 
+    getStats.mockReset()
     getSnapshotV2.mockReset()
     getUserUsageTrend.mockReset()
     getUserSpendingRanking.mockReset()
     getConcurrencySummary.mockReset()
     getConcurrencySummary.mockResolvedValue({ current_concurrency: 42 })
 
+    getStats.mockResolvedValue(createDashboardStats())
     getSnapshotV2.mockResolvedValue({
-      stats: createDashboardStats(),
       trend: [],
       models: []
     })
@@ -160,6 +163,16 @@ describe('admin DashboardView', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('shows the overview before charts finish loading', async () => {
+    getSnapshotV2.mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    expect(getStats).toHaveBeenCalledTimes(1)
+    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ include_stats: false }))
+    expect(wrapper.findComponent(DateRangePicker).exists()).toBe(true)
   })
 
   it('shows total current account concurrency and refreshes it independently of the date range', async () => {

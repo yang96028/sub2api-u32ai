@@ -1038,7 +1038,7 @@ func ProvideAPIKeyService(
 			svc.localAuth = reader
 		}
 	}
-	if cfg == nil || cfg.Runtime.Role != config.RuntimeRoleGateway {
+	if cfg.ServesPrimaryHTTP() {
 		svc.SetAutoCredit(autoCredit, billingCacheService)
 	}
 	return svc, nil

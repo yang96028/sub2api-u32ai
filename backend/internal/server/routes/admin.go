@@ -867,6 +867,7 @@ func registerSystemRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		system.POST("/mihomo/nodes/:name/quality-check", h.Admin.System.CheckMihomoNodeQuality)
 		system.POST("/mihomo/nodes/static-proxies", h.Admin.System.AddMihomoNodesAsStaticProxies)
 		system.GET("/check-updates", h.Admin.System.CheckUpdates)
+		system.GET("/deployment-status", h.Admin.System.PrivateDeploymentStatus)
 		system.GET("/rollback-versions", h.Admin.System.GetRollbackVersions)
 		system.POST("/update", h.Admin.System.PerformUpdate)
 		system.POST("/rollback", h.Admin.System.Rollback)
@@ -923,6 +924,19 @@ func registerUserAttributeRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 }
 
 func registerScheduledTestRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	repair := admin.Group("/ops-routing")
+	repair.GET("/workbench-policy", h.Admin.Account.U32WorkbenchPolicy)
+	repair.PUT("/workbench-policy", h.Admin.Account.U32SetWorkbenchPolicy)
+	repair.GET("/workbench-observations", h.Admin.Account.U32WorkbenchObservations)
+	repair.GET("/status", h.Admin.Account.U32RepairStatus)
+	repair.PUT("/budget", h.Admin.Account.U32RepairBudget)
+	repair.PUT("/priority-config", h.Admin.Account.U32RepairPriority)
+	scope := repair.Group("/scopes/:group_id/:account_id")
+	scope.GET("", h.Admin.Account.U32RepairScope)
+	scope.PUT("", h.Admin.Account.U32RepairChange("state"))
+	scope.PUT("/probe-contract", h.Admin.Account.U32RepairChange("contract"))
+	scope.POST("/probes", h.Admin.Account.U32RepairChange("probe"))
+	scope.GET("/probes/:operation", h.Admin.Account.U32RepairOperation)
 	admin.GET("/priority-scheduling/config", h.Admin.Setting.GetPriorityScheduling)
 	admin.PUT("/priority-scheduling/config", h.Admin.Setting.SavePriorityScheduling)
 	admin.GET("/priority-scheduling/snapshot", h.Admin.Account.PrioritySchedulingSnapshot)

@@ -123,7 +123,7 @@
           :selection-label="(key: ApiKey) => t('keys.bulkEdit.selectKey', { name: key.name })"
           @update:selected-keys="handleSelectionChange"
           :server-side-sort="true"
-          default-sort-key="usage"
+          :default-sort-key="defaultSortKey"
           default-sort-order="desc"
           @sort="handleSort"
         >
@@ -1671,8 +1671,9 @@ const pagination = ref({
   total: 0,
   pages: 0
 })
+const defaultSortKey = 'created_at'
 const sortState = ref({
-  sort_by: 'usage',
+  sort_by: defaultSortKey,
   sort_order: 'desc' as 'asc' | 'desc'
 })
 

@@ -76,7 +76,7 @@ func (s *OpenAIGatewayService) invalidateOpenAIWSTurnStateAfterAdmissionFailure(
 	err error,
 ) {
 	var denied *OpenAITurnAdmissionError
-	if !errors.As(err, &denied) || denied == nil || denied.Reason == "latest_state_unavailable" || errors.Is(err, ErrPriorityLatencyUnavailable) {
+	if !errors.As(err, &denied) || denied == nil || denied.Reason == "latest_state_unavailable" || denied.Reason == "scoped_system_pause" || errors.Is(err, ErrPriorityLatencyUnavailable) {
 		return
 	}
 
@@ -451,6 +451,24 @@ func (s *OpenAIGatewayService) admitOpenAITurnWithGroup(
 	groupID int64,
 	enforceGroup bool,
 ) (*Account, error) {
+	if enforceGroup && selected != nil {
+		if selected.Platform == PlatformOpenAI && !OpenAIImageGenerationIntentFromContext(ctx) && inRepairPilot(ctx, &groupID, outboundModel) {
+			_, state, err := s.workbenchSelectionContext(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if state != nil && state.policy.Mode == "active" && !state.policy.allowed(selected.ID, time.Now()) {
+				return nil, denyOpenAITurn("workbench_ineligible")
+			}
+		}
+		if err := s.scopedEligibility(ctx, selected.ID, &groupID, outboundModel); err != nil {
+			return nil, err
+		}
+	}
+	return s.admitOpenAITurnWithGroupNative(ctx, selected, outboundModel, groupID, enforceGroup)
+}
+
+func (s *OpenAIGatewayService) admitOpenAITurnWithGroupNative(ctx context.Context, selected *Account, outboundModel string, groupID int64, enforceGroup bool) (*Account, error) {
 	latest, err := s.latestOpenAITurnAccountForGroup(ctx, selected, groupID, enforceGroup)
 	if err != nil {
 		return nil, err

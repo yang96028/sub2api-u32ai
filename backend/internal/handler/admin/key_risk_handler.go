@@ -25,7 +25,7 @@ func (h *SettingHandler) SetKeyRiskAPIKeys(keys *service.APIKeyService) {
 	h.keyRiskKeys = keys
 }
 
-func (h *SettingHandler) StartKeyRisk(dsn string) (func(), error) {
+func (h *SettingHandler) StartKeyRisk(dsn string, runWorker bool) (func(), error) {
 	db, e := sql.Open("postgres", dsn)
 	if e != nil {
 		return nil, e
@@ -34,8 +34,15 @@ func (h *SettingHandler) StartKeyRisk(dsn string) (func(), error) {
 	db.SetMaxIdleConns(1)
 	db.SetConnMaxLifetime(5 * time.Minute)
 	h.keyRisk = &keyrisk.Service{DB: db, Mail: h.emailService}
-	h.keyRisk.Start()
-	return func() { h.keyRisk.Stop(); _ = db.Close() }, nil
+	if runWorker {
+		h.keyRisk.Start()
+	}
+	return func() {
+		if runWorker {
+			h.keyRisk.Stop()
+		}
+		_ = db.Close()
+	}, nil
 }
 func (h *SettingHandler) keyRiskReady(c *gin.Context) bool {
 	if !ipAuditAdministrator(c) {

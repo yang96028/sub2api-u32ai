@@ -437,6 +437,7 @@ const rankingTotalActualCost = ref(0)
 const rankingTotalRequests = ref(0)
 const rankingTotalTokens = ref(0)
 let chartLoadSeq = 0
+let statsLoadSeq = 0
 let usersTrendLoadSeq = 0
 let rankingLoadSeq = 0
 const rankingLimit = 12
@@ -676,27 +677,36 @@ const onDateRangeChange = (range: {
 }
 
 // Load data
-const loadDashboardSnapshot = async (includeStats: boolean) => {
-  const currentSeq = ++chartLoadSeq
-  if (includeStats && !stats.value) {
-    loading.value = true
+const loadOverview = async () => {
+  const currentSeq = ++statsLoadSeq
+  loading.value = !stats.value
+  try {
+    const result = await adminAPI.dashboard.getStats()
+    if (currentSeq === statsLoadSeq) stats.value = result
+  } catch (error) {
+    if (currentSeq !== statsLoadSeq) return
+    appStore.showError(t('admin.dashboard.failedToLoad'))
+    console.error('Error loading dashboard overview:', error)
+  } finally {
+    if (currentSeq === statsLoadSeq) loading.value = false
   }
+}
+
+const loadDashboardSnapshot = async () => {
+  const currentSeq = ++chartLoadSeq
   chartsLoading.value = true
   try {
     const response = await adminAPI.dashboard.getSnapshotV2({
       start_date: startDate.value,
       end_date: endDate.value,
       granularity: granularity.value,
-      include_stats: includeStats,
+      include_stats: false,
       include_trend: true,
       include_model_stats: true,
       include_group_stats: false,
       include_users_trend: false
     })
     if (currentSeq !== chartLoadSeq) return
-    if (includeStats && response.stats) {
-      stats.value = response.stats
-    }
     trendData.value = response.trend || []
     modelStats.value = response.models || []
   } catch (error) {
@@ -705,7 +715,6 @@ const loadDashboardSnapshot = async (includeStats: boolean) => {
     console.error('Error loading dashboard snapshot:', error)
   } finally {
     if (currentSeq === chartLoadSeq) {
-      loading.value = false
       chartsLoading.value = false
     }
   }
@@ -792,7 +801,8 @@ const loadDashboardStats = async () => {
   }
 
   await Promise.all([
-    loadDashboardSnapshot(true),
+    loadOverview(),
+    loadDashboardSnapshot(),
     loadAccountConcurrency(),
     loadUsersTrend(),
     loadUserSpendingRanking()
@@ -801,7 +811,7 @@ const loadDashboardStats = async () => {
 
 const loadChartData = async () => {
   await Promise.all([
-    loadDashboardSnapshot(false),
+    loadDashboardSnapshot(),
     loadUsersTrend(),
     loadUserSpendingRanking()
   ])

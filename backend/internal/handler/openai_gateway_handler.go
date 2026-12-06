@@ -3274,6 +3274,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	)
 	setOpsRequestContext(c, reqModel, true)
 	bindOpenAIPriorityObservation(c, apiKey.GroupID, reqModel, firstMessage)
+	wsScopeCtx, setRepairModel := service.WithRepairWSPublicModel(c.Request.Context(), apiKey.GroupID, reqModel)
+	c.Request = c.Request.WithContext(wsScopeCtx)
 	ctx = c.Request.Context()
 	setOpsEndpointContext(c, "", int16(service.RequestTypeWSV2))
 	service.BeginOpsStreamTurn(c, 1)
@@ -3996,6 +3998,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				c.Request = c.Request.WithContext(service.WithOpenAIForwardModel(c.Request.Context(), mapping.MappedModel, false))
 				turnChannelMapping.Store(&openAIWSTurnChannelMappingSnapshot{turn: turn, mapping: mapping})
+				setRepairModel(model)
 				return mapping.MappedModel, nil
 			},
 			BeforeTurn: func(turn int) error {

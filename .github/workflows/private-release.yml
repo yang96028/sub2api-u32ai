@@ -1,0 +1,74 @@
+name: Private release
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/private-release/requests/*.json'
+  workflow_dispatch:
+    inputs:
+      bootstrap_package:
+        description: 'Allow first creation of the private GHCR package'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: private-release
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main' && ((github.repository == 'yang96028/sub2api-u32ai-private' || github.repository == 'yang96028/sub2api-u32ai') || github.repository == 'yang96028/sub2api-x32ai-private')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.request.outputs.version }}
+      site: ${{ steps.request.outputs.site }}
+      image: ${{ steps.request.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require protected release branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          protected=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .protected)
+          if [[ "$protected" != true ]]; then
+            echo '::error::Publishing is disabled until main is protected and release changes are reviewed.'
+            exit 1
+          fi
+      - name: Verify effective GitHub review and CI rules
+        if: github.repository == 'yang96028/sub2api-u32ai'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" | python3 deploy/private-release/release_gate.py
+      - id: request
+        run: python3 deploy/private-release/release.py prepare "$PUSH_BEFORE"
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
+          UPSTREAM_READ_TOKEN: ${{ secrets.PRIVATE_UPSTREAM_READ_TOKEN }}
+  publish:
+    needs: validate
+    if: needs.validate.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+      SITE: ${{ needs.validate.outputs.site }}
+      IMAGE: ${{ needs.validate.outputs.image }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash deploy/private-release/build-smoke.sh "$VERSION" "sub2api-$SITE-private" "$GITHUB_SHA"
+      - run: bash deploy/private-release/publish.sh
+        env:
+          ALLOW_FIRST_PACKAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.bootstrap_package }}
+          PACKAGE_AUDIT_TOKEN: ${{ secrets.PRIVATE_PACKAGE_AUDIT_TOKEN }}

@@ -19,6 +19,17 @@ export default {
 
   // Version Badge
   version: {
+    privateRollbackNow: 'Roll back',
+    privateConfirmRollback: 'Roll back this site to {version}?',
+    privateUpgradeNow: 'Upgrade now',
+    privateConfirmUpgrade: 'Upgrade this site to {version}?',
+    privateRelease: 'Private Release',
+    privateReadOnly: 'Release information only. This panel cannot deploy or roll back private releases.',
+    privateDeploymentDisabled: 'Deployment and rollback are disabled for this site.',
+    verifiedTarget: 'Verified Target Version',
+    deploymentPhase: 'Verification Status',
+    databaseRollback: 'Database Rollback Compatibility',
+    notReported: 'Not reported',
     currentVersion: 'Current Version',
     latestVersion: 'Latest Version',
     upToDate: "You're running the latest version.",

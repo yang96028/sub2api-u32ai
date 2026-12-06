@@ -1,0 +1,8 @@
+{
+  "version": "v2.26.0-u32ai.1",
+  "upstream": "ranxi2001/sub2api",
+  "upstream_tag": "v2.26.0",
+  "upstream_sha": "7282d9c4a787e2932208569f289c537404122e61",
+  "minimum_version": null,
+  "database_rollback": "unknown"
+}

@@ -90,7 +90,7 @@ func (s *APIKeyService) CanRecoverAutoCreditAdmission(ctx context.Context, key *
 	if s == nil || s.autoCredit == nil || key == nil || key.User == nil || !key.User.IsActive() || !key.IsActive() || key.IsExpired() || key.IsQuotaExhausted() {
 		return false, nil
 	}
-	if s.localAuth != nil || s.cfg != nil && s.cfg.Runtime.Role == config.RuntimeRoleGateway {
+	if s.localAuth != nil || !s.cfg.ServesPrimaryHTTP() {
 		return false, nil
 	}
 	minimum := 0.0

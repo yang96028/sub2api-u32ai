@@ -1007,9 +1007,9 @@ describe('user KeysView column settings', () => {
       start_date: formatDateLocalInput(start), end_date: formatDateLocalInput(end), timezone: getBrowserTimeZone(),
     }))
     expect(listKeys).toHaveBeenLastCalledWith(1, 20, expect.objectContaining({
-      sort_by: 'usage', sort_order: 'desc',
-      start_date: formatDateLocalInput(start), end_date: formatDateLocalInput(end), timezone: getBrowserTimeZone(),
+      sort_by: 'created_at', sort_order: 'desc',
     }), expect.any(Object))
+    expect(listKeys.mock.lastCall?.[2]).not.toHaveProperty('start_date')
     wrapper.findComponent(DateRangePicker).vm.$emit('change', {
       startDate: '2026-10-01', endDate: '2026-10-31', preset: null,
     })
@@ -1020,15 +1020,15 @@ describe('user KeysView column settings', () => {
       start_date: '2026-10-01', end_date: '2026-10-31', timezone: getBrowserTimeZone(),
     }))
     expect(listKeys).toHaveBeenLastCalledWith(2, 20, expect.objectContaining({
-      sort_by: 'usage', sort_order: 'desc',
-      start_date: '2026-10-01', end_date: '2026-10-31', timezone: getBrowserTimeZone(),
+      sort_by: 'created_at', sort_order: 'desc',
     }), expect.any(Object))
   })
 
-  it('marks usage descending by default and toggles the actual header in both directions', async () => {
+  it('defaults to newest keys and still sorts usage in both directions', async () => {
     const wrapper = await mountView(true)
     const header = wrapper.findAll('th').find(th => th.text() === 'Usage')!
-    expect(header.attributes('aria-sort')).toBe('descending')
+    expect(wrapper.findAll('th').find(th => th.text() === 'Created')?.attributes('aria-sort')).toBe('descending')
+    expect(header.attributes('aria-sort')).toBe('none')
     for (const order of ['asc', 'desc'] as const) {
       await header.trigger('click')
       await flushPromises()

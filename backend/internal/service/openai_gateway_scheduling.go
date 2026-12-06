@@ -1141,6 +1141,9 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 		compactTiers[fresh.ID] = compactTier
 	}
 
+	if state := selectedWorkbench(ctx); state != nil {
+		state.observePool(eligible, nil)
+	}
 	if len(eligible) == 0 {
 		return nil, compactBlocked, filterStats
 	}
@@ -1505,6 +1508,9 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	}
 
 	tryAcquireFromLoadMap := func(loadMap map[int64]*AccountLoadInfo) (*AccountSelectionResult, bool, error) {
+		if state := selectedWorkbench(ctx); state != nil {
+			state.observePool(candidates, loadMap)
+		}
 		var available []accountWithLoad
 		for _, acc := range candidates {
 			loadInfo := loadMap[acc.ID]
@@ -1827,6 +1833,9 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDB(ctx context.Co
 
 func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfit(ctx context.Context, account *Account, groupID *int64, platform string, requestedModel string, requireCompact bool, requiredCapability OpenAIEndpointCapability, ticketCompactOverride ...bool) *Account {
 	if account == nil || !accountAllowedByAPIKeyGroup(ctx, account) {
+		return nil
+	}
+	if !s.repairCandidateAllowed(ctx, account.ID, groupID, requestedModel) {
 		return nil
 	}
 	platform = NormalizeOpenAICompatiblePlatform(platform)

@@ -10,9 +10,9 @@
             ? 'bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:hover:bg-amber-900/50'
             : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-800 dark:text-dark-400 dark:hover:bg-dark-700'
         ]"
-        :title="hasUpdate ? t('version.updateAvailable') : t('version.upToDate')"
+        :title="privateSite ? t('version.privateRelease') : (hasUpdate ? t('version.updateAvailable') : t('version.upToDate'))"
       >
-        <span v-if="currentVersion" class="font-medium">v{{ currentVersion }}</span>
+        <span v-if="currentVersion" class="font-medium">{{ privateSite ? displayVersion(currentVersion) : 'v' + currentVersion }}</span>
         <span
           v-else
           class="h-3 w-12 animate-pulse rounded bg-gray-200 font-medium dark:bg-dark-600"
@@ -84,12 +84,12 @@
                   <span
                     v-if="currentVersion"
                     class="text-2xl font-bold text-gray-900 dark:text-white"
-                    >v{{ currentVersion }}</span
+                    >{{ privateSite ? displayVersion(currentVersion) : 'v' + currentVersion }}</span
                   >
                   <span v-else class="text-2xl font-bold text-gray-400 dark:text-dark-500">--</span>
                   <!-- Show check mark when up to date -->
                   <span
-                    v-if="!hasUpdate"
+                    v-if="!privateSite && !hasUpdate"
                     class="flex h-5 w-5 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/30"
                   >
                     <svg
@@ -105,7 +105,7 @@
                     </svg>
                   </span>
                 </div>
-                <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
+                <p v-if="!privateSite" class="mt-1 text-xs text-gray-500 dark:text-dark-400">
                   {{
                     hasUpdate
                       ? t('version.latestVersion') + ': v' + latestVersion
@@ -114,8 +114,37 @@
                 </p>
               </div>
 
+              <!-- Private releases are informational; never fall back to the upstream updater. -->
+              <div v-if="privateSite" class="space-y-2 break-words text-xs text-gray-600 dark:text-dark-300">
+                <p>{{ t('version.privateRelease') }} · {{ privateSite }}</p>
+                <p v-if="!appStore.deploymentEnabled">{{ t('version.privateDeploymentDisabled') }}</p>
+                <button v-if="appStore.deploymentEnabled && hasUpdate" type="button"
+                  class="rounded bg-primary-600 px-3 py-2 text-white disabled:opacity-50"
+                  :disabled="updating || privateJobRunning" @click="handlePrivateUpdate">
+                  {{ t('version.privateUpgradeNow') }}
+                </button>
+                <button v-if="privateRollbackTarget" type="button" :disabled="updating || privateJobRunning"
+                  @click="handlePrivateRollback">{{ t('version.privateRollbackNow') }}</button>
+                <p v-if="privateJob" role="status">{{ privateJob.to }}: {{ privateJob.phase }} {{ privateJob.code }}</p>
+                <p v-if="updateError" role="alert">{{ updateError }}</p>
+                <dl class="space-y-2">
+                  <div v-if="latestVersion && (hasUpdate || appStore.deploymentPhase === 'verified')">
+                    <dt>{{ appStore.deploymentPhase === 'verified' ? t('version.verifiedTarget') : t('version.latestVersion') }}</dt>
+                    <dd class="font-medium">{{ displayVersion(latestVersion) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('version.deploymentPhase') }}</dt>
+                    <dd>{{ appStore.deploymentPhase || t('version.notReported') }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('version.databaseRollback') }}</dt>
+                    <dd>{{ appStore.databaseRollback || t('version.notReported') }}</dd>
+                  </div>
+                </dl>
+              </div>
+
               <!-- Priority 1: Update error (must check before hasUpdate) -->
-              <div v-if="updateError" class="space-y-2">
+              <div v-else-if="updateError" class="space-y-2">
                 <div
                   class="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-800/50 dark:bg-red-900/20"
                 >
@@ -643,6 +672,8 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   performUpdate,
+  getDeploymentStatus,
+  type DeploymentJob,
   restartService,
   getRollbackVersions,
   rollback as rollbackAPI,
@@ -676,6 +707,11 @@ const latestVersion = computed(() => appStore.latestVersion)
 const hasUpdate = computed(() => appStore.hasUpdate)
 const releaseInfo = computed(() => appStore.releaseInfo)
 const buildType = computed(() => appStore.buildType)
+const privateSite = computed(() => appStore.privateSite)
+
+function displayVersion(version: string): string {
+  return version.startsWith('v') ? version : `v${version}`
+}
 
 // Update process states (local to this component)
 const updating = ref(false)
@@ -731,8 +767,68 @@ const activeManualCommand = computed(() =>
 // Only show update check for release builds (binary/docker deployment)
 const isReleaseBuild = computed(() => buildType.value === 'release')
 
+const privateJob = ref<DeploymentJob | null>(null)
+const privateRollbackTarget = ref('')
+const privateEndPhases = new Set(['succeeded', 'failed_before_switch', 'rolled_back', 'rollback_succeeded', 'manual_intervention', 'rejected', 'error'])
+const privateJobRunning = computed(() => !!privateJob.value && !privateEndPhases.has(privateJob.value.phase))
+let deploymentPoll: ReturnType<typeof setTimeout> | undefined
+let deploymentDisposed = false
+
+async function pollPrivateDeployment(retries = 90) {
+  clearTimeout(deploymentPoll)
+  try {
+    const status = await getDeploymentStatus()
+    privateJob.value = status.job
+    privateRollbackTarget.value = status.rollback_target ?? ''
+  } catch {
+    // The gateway is briefly unavailable during container replacement.
+  }
+  if (!deploymentDisposed && privateJobRunning.value && retries > 0) {
+    deploymentPoll = setTimeout(() => void pollPrivateDeployment(retries - 1), 4000)
+  } else if (!deploymentDisposed && (privateJob.value?.phase === 'succeeded' || privateJob.value?.phase === 'rollback_succeeded')) {
+    void appStore.fetchVersion(true)
+  }
+}
+
+async function handlePrivateUpdate() {
+  if (!isAdmin.value || !privateSite.value || !appStore.deploymentEnabled || !hasUpdate.value || updating.value || privateJobRunning.value) return
+  const target = latestVersion.value
+  if (!target || !window.confirm(t('version.privateConfirmUpgrade', { version: target }))) return
+  updating.value = true
+  updateError.value = ''
+  try {
+    const result = await performUpdate(target)
+    privateJob.value = result.job ?? null
+    void pollPrivateDeployment()
+  } catch {
+    updateError.value = t('version.updateFailed')
+    void pollPrivateDeployment()
+  } finally {
+    updating.value = false
+  }
+}
+
+async function handlePrivateRollback() {
+  const target = privateRollbackTarget.value
+  if (!target || !isAdmin.value || !privateSite.value || updating.value || privateJobRunning.value ||
+      !window.confirm(t('version.privateConfirmRollback', { version: target }))) return
+  updating.value = true
+  updateError.value = ''
+  try {
+    const result = await rollbackAPI(target)
+    privateJob.value = result.job ?? null
+    void pollPrivateDeployment()
+  } catch {
+    updateError.value = t('version.updateFailed')
+    void pollPrivateDeployment()
+  } finally {
+    updating.value = false
+  }
+}
+
 function toggleDropdown() {
   dropdownOpen.value = !dropdownOpen.value
+  if (dropdownOpen.value && privateSite.value && isAdmin.value) void pollPrivateDeployment()
 }
 
 function closeDropdown() {
@@ -752,7 +848,7 @@ async function refreshVersion(force = true) {
 }
 
 async function handleUpdate() {
-  if (updating.value) return
+  if (privateSite.value || updating.value) return
 
   updating.value = true
   updateError.value = ''
@@ -783,7 +879,7 @@ function resetRollbackState() {
 }
 
 async function toggleRollbackPanel() {
-  if (!isAdmin.value) return
+  if (!isAdmin.value || privateSite.value) return
   rollbackPanelOpen.value = !rollbackPanelOpen.value
   // Source builds only show a hint, no version list to fetch
   if (
@@ -797,7 +893,7 @@ async function toggleRollbackPanel() {
 }
 
 async function loadRollbackVersions() {
-  if (!isAdmin.value) return
+  if (!isAdmin.value || privateSite.value) return
   rollbackVersionsLoading.value = true
   rollbackVersionsError.value = ''
   try {
@@ -826,7 +922,7 @@ function formatPublishedAt(publishedAt: string): string {
 }
 
 async function handleRollback() {
-  if (!isAdmin.value) return
+  if (!isAdmin.value || privateSite.value) return
   if (rollingBack.value || !selectedRollbackVersion.value) return
 
   rollingBack.value = true
@@ -849,7 +945,7 @@ async function handleRollback() {
 }
 
 async function handleRestart() {
-  if (restarting.value) return
+  if (privateSite.value || restarting.value) return
 
   restarting.value = true
   restartCountdown.value = 8
@@ -918,6 +1014,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  deploymentDisposed = true
+  clearTimeout(deploymentPoll)
   document.removeEventListener('click', handleClickOutside)
 })
 </script>

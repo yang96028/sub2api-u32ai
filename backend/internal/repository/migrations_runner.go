@@ -11,8 +11,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/Wei-Shaw/sub2api/migrations"
 )
 
 // schemaMigrationsTableDDL 定义迁移记录表的 DDL。
@@ -119,7 +117,7 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 	if db == nil {
 		return errors.New("nil sql db")
 	}
-	return applyMigrationsFS(ctx, db, migrations.FS)
+	return applyMigrationsFS(ctx, db, siteMigrationFS())
 }
 
 // applyMigrationsFS 是迁移执行的核心实现。
@@ -168,6 +166,12 @@ func applyMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 	// 该表记录所有已应用的迁移及其校验和。
 	if _, err := lockConn.ExecContext(ctx, schemaMigrationsTableDDL); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+
+	if plan, ok := fsys.(siteMigrationPlan); ok {
+		if err := plan.validate(ctx, lockConn); err != nil {
+			return err
+		}
 	}
 
 	// 自动对齐 Atlas 基线（如果检测到 legacy schema_migrations 且缺失 atlas_schema_revisions）。
@@ -253,6 +257,11 @@ func applyMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 					return fmt.Errorf("apply migration %s (non-tx statement %d): %w", name, i+1, err)
 				}
 			}
+			if name == dashboardUsageCoverMigration {
+				if err := verifyDashboardCoverIndex(ctx, lockConn, false); err != nil {
+					return err
+				}
+			}
 			if _, err := lockConn.ExecContext(ctx, "INSERT INTO schema_migrations (filename, checksum) VALUES ($1, $2)", name, checksum); err != nil {
 				return fmt.Errorf("record migration %s (non-tx): %w", name, err)
 			}
@@ -315,6 +324,8 @@ func prepareNonTransactionalMigration(ctx context.Context, db migrationConnectio
 		return dropInvalidIndexIfPresent(ctx, db, usageLogsUpstreamRequestIDIndex)
 	case usageLogsPlatformIndexMigration:
 		return dropInvalidIndexIfPresent(ctx, db, usageLogsPlatformIndex)
+	case dashboardUsageCoverMigration:
+		return verifyDashboardCoverIndex(ctx, db, true)
 	case usageLogsAPIKeyCostIndexMigration:
 		return dropInvalidIndexIfPresent(ctx, db, usageLogsAPIKeyCostIndex)
 	default:

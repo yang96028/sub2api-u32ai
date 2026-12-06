@@ -33,6 +33,31 @@ func TestRuntimeDrainBudgets(t *testing.T) {
 	}
 }
 
+func TestPrimaryHTTPReplicaUsesPrimaryDataPlaneWithoutGlobalWorkers(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	t.Setenv("RUNTIME_ROLE", RuntimeRoleGateway)
+	t.Setenv("RUNTIME_NODE_ID", "rollout")
+	t.Setenv("RUNTIME_PRIMARY_HTTP_REPLICA", "true")
+	c, err := Load()
+	require.NoError(t, err)
+	require.True(t, c.ServesPrimaryHTTP())
+	require.False(t, c.RunsBackgroundJobs())
+	require.False(t, c.WritesSchedulerSnapshots())
+	for _, set := range []func(*RuntimeConfig){
+		func(r *RuntimeConfig) { r.RegionalAuthFile = "regional" }, func(r *RuntimeConfig) { r.RegionalSchedulerFile = "regional" },
+		func(r *RuntimeConfig) { r.RegionalConcurrencyFile = "regional" }, func(r *RuntimeConfig) { r.RegionalFundsFile = "regional" },
+		func(r *RuntimeConfig) { r.ServerlessID = "edge" }, func(r *RuntimeConfig) { r.WSNodeOwner.Enabled = true },
+		func(r *RuntimeConfig) { r.NodeID = "" },
+	} {
+		x := *c
+		set(&x.Runtime)
+		require.Error(t, x.validateRuntime())
+		require.False(t, x.ServesPrimaryHTTP())
+	}
+	c.Runtime.PrimaryHTTPReplica = false
+	require.False(t, c.ServesPrimaryHTTP())
+}
+
 func TestRuntimeRoleAndDrainEnvironmentOverrides(t *testing.T) {
 	resetViperWithJWTSecret(t)
 	t.Setenv("RUNTIME_ROLE", "gateway")

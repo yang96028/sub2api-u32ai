@@ -357,6 +357,7 @@ const applyErrorFilters = () => {
 
 let logsController: AbortController | undefined
 let chartReqSeq = 0
+let summaryController: AbortController | undefined
 let statsReqSeq = 0
 let modelStatsReqSeq = 0
 
@@ -503,18 +504,18 @@ const loadLogs = async () => {
   }
 }
 
-const loadStats = async () => {
+const loadStats = async (signal: AbortSignal) => {
   const seq = ++statsReqSeq
   endpointStatsLoading.value = true
   try {
-    const stats = await usageAPI.getStats(normalizedFilters.value)
-    if (seq !== statsReqSeq) return
+    const stats = await usageAPI.getStats(normalizedFilters.value, undefined, { signal })
+    if (signal.aborted || seq !== statsReqSeq) return
     usageStats.value = stats
     inboundEndpointStats.value = stats.endpoints || []
     upstreamEndpointStats.value = []
     endpointPathStats.value = []
   } catch (error) {
-    if (seq !== statsReqSeq) return
+    if (signal.aborted || seq !== statsReqSeq) return
     console.error('Failed to load usage stats:', error)
     inboundEndpointStats.value = []
     upstreamEndpointStats.value = []
@@ -524,19 +525,19 @@ const loadStats = async () => {
   }
 }
 
-const loadModelStats = async () => {
+const loadModelStats = async (signal: AbortSignal) => {
   const seq = ++modelStatsReqSeq
   modelStatsLoading.value = true
   try {
     const response = await usageAPI.getDashboardModels({
       ...normalizedFilters.value,
       model_source: 'requested',
-    })
-    if (seq !== modelStatsReqSeq) return
+    }, { signal })
+    if (signal.aborted || seq !== modelStatsReqSeq) return
     requestedModelStats.value = response.models || []
     refreshModelOptions(response.models || [])
   } catch (error) {
-    if (seq !== modelStatsReqSeq) return
+    if (signal.aborted || seq !== modelStatsReqSeq) return
     console.error('Failed to load model stats:', error)
     requestedModelStats.value = []
   } finally {
@@ -544,7 +545,7 @@ const loadModelStats = async () => {
   }
 }
 
-const loadChartData = async () => {
+const loadChartData = async (signal: AbortSignal) => {
   const seq = ++chartReqSeq
   chartsLoading.value = true
   try {
@@ -554,12 +555,12 @@ const loadChartData = async () => {
       include_trend: true,
       include_model_stats: false,
       include_group_stats: true,
-    })
-    if (seq !== chartReqSeq) return
+    }, { signal })
+    if (signal.aborted || seq !== chartReqSeq) return
     trendData.value = snapshot.trend || []
     groupStats.value = snapshot.groups || []
   } catch (error) {
-    if (seq !== chartReqSeq) return
+    if (signal.aborted || seq !== chartReqSeq) return
     console.error('Failed to load chart data:', error)
     trendData.value = []
     groupStats.value = []
@@ -578,20 +579,25 @@ const refreshModelOptions = (models: ModelStat[]) => {
   modelOptionValues.value = Array.from(set).sort()
 }
 
+// Give the table request priority over the three aggregate requests.
+const loadPrimaryUsage = async () => {
+  summaryController?.abort()
+  const controller = new AbortController()
+  summaryController = controller
+  const { signal } = controller
+  await loadLogs()
+  if (signal.aborted) return
+  void Promise.all([loadStats(signal), loadModelStats(signal), loadChartData(signal)])
+}
+
 const applyFilters = () => {
   pagination.page = 1
-  void loadLogs()
-  void loadStats()
-  void loadModelStats()
-  void loadChartData()
+  void loadPrimaryUsage()
   resetErrorRows()
 }
 
 const refreshData = () => {
-  void loadLogs()
-  void loadStats()
-  void loadModelStats()
-  void loadChartData()
+  void loadPrimaryUsage()
   if (activeTab.value === 'errors') void loadErrors()
 }
 
@@ -998,6 +1004,10 @@ watch(activeTab, (tab, previous) => {
     filterController?.abort()
     exportAbortController?.abort()
     exportAbortController = null
+    summaryController?.abort()
+    endpointStatsLoading.value = false
+    modelStatsLoading.value = false
+    chartsLoading.value = false
     statsReqSeq++
     modelStatsReqSeq++
     chartReqSeq++
@@ -1021,6 +1031,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  summaryController?.abort()
   filterController?.abort()
   logsController?.abort()
   errorController?.abort()

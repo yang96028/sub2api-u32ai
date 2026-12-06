@@ -1,0 +1,24 @@
+name: Private upstream sync
+on:
+  schedule:
+    - cron: '23 19 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: private-upstream-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main' && ((github.repository == 'yang96028/sub2api-u32ai-private' || github.repository == 'yang96028/sub2api-u32ai') || github.repository == 'yang96028/sub2api-x32ai-private')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 deploy/private-release/sync.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SYNC_WRITE_TOKEN: ${{ secrets.PRIVATE_SYNC_WRITE_TOKEN }}
+          UPSTREAM_READ_TOKEN: ${{ secrets.PRIVATE_UPSTREAM_READ_TOKEN }}

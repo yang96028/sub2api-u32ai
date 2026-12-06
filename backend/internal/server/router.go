@@ -76,7 +76,7 @@ func SetupRouter(
 	}
 
 	// Serve embedded frontend with settings injection if available
-	if cfg.RunsBackgroundJobs() && web.HasEmbeddedFrontend() {
+	if cfg.ServesPrimaryHTTP() && web.HasEmbeddedFrontend() {
 		frontendServer, err := web.NewFrontendServer(settingService) //nolint:staticcheck // SA4023: the !embed stub always errors; embed builds can return nil
 		if err != nil {                                              //nolint:staticcheck // SA4023: see above
 			log.Printf("Warning: Failed to create frontend server with settings injection: %v, using legacy mode", err)
@@ -120,7 +120,7 @@ func registerRoutes(
 ) {
 	// 通用路由（健康检查、状态等）
 	routes.RegisterCommonRoutes(r)
-	if cfg.Runtime.Role == config.RuntimeRoleGateway {
+	if !cfg.ServesPrimaryHTTP() {
 		if cfg.Runtime.RegionalSchedulerFile != "" || cfg.Runtime.RegionalAuthFile != "" {
 			if cfg.Runtime.RegionalAuthFile != "" {
 				r.Use(middleware2.RegionalAPIKeyAuth(apiKeyService, cfg))

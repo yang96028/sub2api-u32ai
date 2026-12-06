@@ -24,10 +24,13 @@ type RuntimeConfig struct {
 	RegionalAuthFile        string                   `mapstructure:"regional_auth_file"`
 	RegionalSchedulerFile   string                   `mapstructure:"regional_scheduler_file"`
 	Role                    string                   `mapstructure:"role"`
-	ServerlessID            string                   `mapstructure:"serverless_id"`
-	ServerlessEndpoint      string                   `mapstructure:"serverless_endpoint"`
-	ServerlessRegion        string                   `mapstructure:"serverless_region"`
-	ServerlessSecret        string                   `mapstructure:"serverless_secret"`
+	// PrimaryHTTPReplica lets a gateway-role instance on the primary data plane
+	// serve the same authenticated panel routes during a rolling replacement.
+	PrimaryHTTPReplica bool   `mapstructure:"primary_http_replica"`
+	ServerlessID       string `mapstructure:"serverless_id"`
+	ServerlessEndpoint string `mapstructure:"serverless_endpoint"`
+	ServerlessRegion   string `mapstructure:"serverless_region"`
+	ServerlessSecret   string `mapstructure:"serverless_secret"`
 	// Zero leaves the response-header budget to the request context and Pod.
 	ServerlessResponseHeaderTimeout int `mapstructure:"serverless_response_header_timeout"`
 }
@@ -36,7 +39,26 @@ func (c *Config) RunsBackgroundJobs() bool {
 	return c == nil || c.Runtime.Role != RuntimeRoleGateway
 }
 
+func (c *Config) ServesPrimaryHTTP() bool {
+	return c.RunsBackgroundJobs() || c.Runtime.PrimaryHTTPReplica && c.validatePrimaryHTTPReplica() == nil
+}
+
+func (c *Config) validatePrimaryHTTPReplica() error {
+	if !c.Runtime.PrimaryHTTPReplica {
+		return nil
+	}
+	r := c.Runtime
+	if r.Role != RuntimeRoleGateway || r.NodeID == "" || r.ServerlessID != "" || r.ServerlessEndpoint != "" || r.ServerlessRegion != "" || r.ServerlessSecret != "" ||
+		r.RegionalAuthFile != "" || r.RegionalSchedulerFile != "" || r.RegionalFundsFile != "" || r.RegionalConcurrencyFile != "" || r.WSNodeOwner.Enabled {
+		return fmt.Errorf("runtime.primary_http_replica requires a named, primary-backed gateway without regional, websocket-owner or serverless identity")
+	}
+	return nil
+}
+
 func (c *Config) validateRuntime() error {
+	if err := c.validatePrimaryHTTPReplica(); err != nil {
+		return err
+	}
 	if c.Runtime.NodeID != "" {
 		if err := (WSNodeOwnerConfig{Enabled: true, NodeID: c.Runtime.NodeID}).Validate(); err != nil {
 			return fmt.Errorf("runtime.node_id requires 1 to 64 lowercase identifier characters")

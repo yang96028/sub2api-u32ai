@@ -20,6 +20,12 @@ type permissionDefinition struct {
 // 接口按方法和 Gin 完整路径精确登记；新增接口不会继承同目录权限。
 // 全站权限与账户规则独立，选中分组绝不会隐式授予全站操作。
 var definitions = []permissionDefinition{
+	{Permission{"upstream.workbench.read", "查看独立上游工作台策略及实际选路", "监控", "global"}, []string{"GET /ops-routing/workbench-policy", "GET /ops-routing/workbench-observations"}},
+	{Permission{"upstream.workbench.publish", "发布旗舰单模型上游资格及成本排序", "监控", "global"}, []string{"PUT /ops-routing/workbench-policy"}},
+	{Permission{"ops.routing.read", "查看旗舰单模型线路修复", "监控", "global"}, []string{"GET /ops-routing/status", "GET /ops-routing/scopes/:group_id/:account_id", "GET /ops-routing/scopes/:group_id/:account_id/probes/:operation"}},
+	{Permission{"ops.routing.repair", "执行旗舰单模型线路修复与有限额复测", "监控", "global"}, []string{"PUT /ops-routing/budget", "PUT /ops-routing/priority-config", "PUT /ops-routing/scopes/:group_id/:account_id", "POST /ops-routing/scopes/:group_id/:account_id/probes"}},
+	{Permission{"workbench.resources.read", "读取调度配置、候选快照和账户质量历史", "监控", "global"}, []string{"GET /priority-scheduling/config", "GET /priority-scheduling/snapshot", "GET /priority-scheduling/analysis", "GET /account-quality-results"}},
+	{Permission{"ops.routing.contract", "确认供应商单次复测金额上限", "监控", "global"}, []string{"PUT /ops-routing/scopes/:group_id/:account_id/probe-contract"}},
 	{Permission{"lottery.read", "读取抽奖奖池与记录", "财务", "global"}, []string{"GET /lottery/settings", "GET /lottery/pools", "GET /lottery/records", "GET /lottery/ledger"}},
 	{Permission{"lottery.write", "管理抽奖奖池与奖品", "财务", "global"}, []string{"PUT /lottery/settings", "POST /lottery/pools", "PUT /lottery/pools/:id", "DELETE /lottery/pools/:id", "POST /lottery/pools/:id/prizes", "PUT /lottery/pools/:id/prizes/:prize_id", "DELETE /lottery/pools/:id/prizes/:prize_id"}},
 	{Permission{"accounts.read", "查看账户（脱敏）", "账户", "account"}, []string{"GET /accounts", "GET /accounts/:id", "GET /accounts/:id/models"}},

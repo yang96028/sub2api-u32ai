@@ -43,6 +43,10 @@ export const useAppStore = defineStore('app', () => {
   const hasUpdate = ref<boolean>(false)
   const buildType = ref<string>('source')
   const releaseInfo = ref<ReleaseInfo | null>(null)
+  const privateSite = ref<string>()
+  const deploymentEnabled = ref<boolean>()
+  const deploymentPhase = ref<string>()
+  const databaseRollback = ref<string>()
 
   // Auto-incrementing ID for toasts
   let toastIdCounter = 0
@@ -249,6 +253,10 @@ export const useAppStore = defineStore('app', () => {
         has_update: hasUpdate.value,
         build_type: buildType.value,
         release_info: releaseInfo.value || undefined,
+        private_site: privateSite.value,
+        deployment_enabled: deploymentEnabled.value,
+        deployment_phase: deploymentPhase.value,
+        database_rollback: databaseRollback.value,
         cached: true
       }
     }
@@ -266,6 +274,10 @@ export const useAppStore = defineStore('app', () => {
       hasUpdate.value = data.has_update
       buildType.value = data.build_type || 'source'
       releaseInfo.value = data.release_info || null
+      privateSite.value = data.private_site
+      deploymentEnabled.value = data.deployment_enabled
+      deploymentPhase.value = data.deployment_phase
+      databaseRollback.value = data.database_rollback
       versionLoaded.value = true
       return data
     } catch (error) {
@@ -469,6 +481,10 @@ export const useAppStore = defineStore('app', () => {
     hasUpdate,
     buildType,
     releaseInfo,
+    privateSite,
+    deploymentEnabled,
+    deploymentPhase,
+    databaseRollback,
 
     // Computed
     hasActiveToasts,

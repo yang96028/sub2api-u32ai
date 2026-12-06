@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -103,6 +104,40 @@ func (r *settingRepository) GetValue(ctx context.Context, key string) (string, e
 func (r *settingRepository) Set(ctx context.Context, key, value string) error {
 	if key == service.SettingKeyOAuthAutoConfig {
 		return r.saveAutoConfigWithEvent(ctx, value)
+	}
+	if key == "priority_scheduling_v1" {
+		var cfg service.PrioritySchedulingConfig
+		if err := json.Unmarshal([]byte(value), &cfg); err != nil {
+			return err
+		}
+		if service.OverlapsWorkbenchPilot(cfg) {
+			tx, err := r.client.Tx(ctx)
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			client := tx.Client()
+			if _, err = client.ExecContext(ctx, `SELECT pg_advisory_xact_lock(394029)`); err != nil {
+				return err
+			}
+			row, err := client.Setting.Query().Where(setting.KeyEQ(service.WorkbenchPolicyKey)).Only(ctx)
+			if err != nil && !ent.IsNotFound(err) {
+				return err
+			}
+			if row != nil {
+				var policy service.WorkbenchPolicy
+				if err = json.Unmarshal([]byte(row.Value), &policy); err != nil {
+					return err
+				}
+				if policy.Mode == "active" {
+					return service.ErrRepairConflict
+				}
+			}
+			if err = client.Setting.Create().SetKey(key).SetValue(value).SetUpdatedAt(time.Now()).OnConflictColumns(setting.FieldKey).UpdateNewValues().Exec(ctx); err != nil {
+				return err
+			}
+			return tx.Commit()
+		}
 	}
 	now := time.Now()
 	return r.client.Setting.

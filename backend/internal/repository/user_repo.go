@@ -773,10 +773,15 @@ func (r *userRepository) GetLatestUsedAtByUserIDs(ctx context.Context, userIDs [
 	}
 
 	const query = `
-		SELECT user_id, MAX(created_at) AS last_used_at
-		FROM usage_logs
-		WHERE user_id = ANY($1)
-		GROUP BY user_id
+		SELECT requested.user_id, latest.created_at
+		FROM (SELECT DISTINCT unnest($1::bigint[]) AS user_id) AS requested
+		CROSS JOIN LATERAL (
+			SELECT ul.created_at
+			FROM usage_logs AS ul
+			WHERE ul.user_id = requested.user_id
+			ORDER BY ul.created_at DESC
+			LIMIT 1
+		) AS latest
 	`
 
 	rows, err := r.sql.QueryContext(ctx, query, pq.Array(userIDs))

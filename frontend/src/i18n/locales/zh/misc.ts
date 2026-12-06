@@ -19,6 +19,17 @@ export default {
 
   // Version Badge
   version: {
+    privateRollbackNow: '回滚',
+    privateConfirmRollback: '确认将本站回滚到 {version}？',
+    privateUpgradeNow: '一键升级',
+    privateConfirmUpgrade: '确认将本站升级到 {version}？',
+    privateRelease: '本站私有发行',
+    privateReadOnly: '此处仅显示发行信息，不提供私有发行的部署或回滚操作。',
+    privateDeploymentDisabled: '本站部署和回滚未启用。',
+    verifiedTarget: '已核验的目标版本',
+    deploymentPhase: '核验状态',
+    databaseRollback: '数据库回滚兼容性',
+    notReported: '未报告',
     currentVersion: '当前版本',
     latestVersion: '最新版本',
     upToDate: '已是最新版本',

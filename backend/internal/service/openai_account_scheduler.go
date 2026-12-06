@@ -525,6 +525,15 @@ func (s *defaultOpenAIAccountScheduler) Select(
 	// 命名返回值保证 defer 写入的耗时同时返回给调用方。
 	defer func() {
 		if err == nil && selection != nil && selection.Account != nil {
+			if state := selectedWorkbench(ctx); state != nil && state.policy.Mode == "active" && !state.policy.allowed(selection.Account.ID, time.Now()) {
+				if selection.ReleaseFunc != nil {
+					selection.ReleaseFunc()
+				}
+				selection = nil
+				decision = OpenAIAccountScheduleDecision{}
+				err = denyOpenAITurn("workbench_ineligible")
+				return
+			}
 			// Every identified Qwen first turn participates in the atomic claim:
 			// a non-strict candidate must not dispatch past a concurrent strict owner.
 			qwenFirstTurn := req.Platform == PlatformQwen && req.StickyAccountID == 0 && strings.TrimSpace(req.SessionHash) != ""
@@ -786,7 +795,7 @@ func (s *defaultOpenAIAccountScheduler) Select(
 		}
 	}
 
-	if previousResponseID != "" && req.priorityLatencyPool != nil {
+	if previousResponseID != "" && (req.priorityLatencyPool != nil || workbenchActive(ctx)) {
 		return nil, decision, priorityLatencyAdmissionError(false)
 	}
 	if _, restricted := primaryOnlyGroupFromContext(ctx); restricted && previousResponseID != "" {
@@ -1345,6 +1354,19 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 		candidates:                candidates,
 		staleSnapshotCompactRetry: staleSnapshotCompactRetry,
 		candidateCount:            len(candidates),
+	}
+	if state := selectedWorkbench(ctx); state != nil && state.policy.Mode == "active" {
+		ids := make([]int64, 0, len(allCandidates))
+		index := make(map[int64]openAIAccountCandidateScore, len(allCandidates))
+		for _, v := range allCandidates {
+			ids = append(ids, v.account.ID)
+			index[v.account.ID] = v
+		}
+		for _, id := range state.policy.ordered(ids, time.Now()) {
+			plan.selectionOrder = append(plan.selectionOrder, index[id])
+		}
+		plan.topK = len(plan.selectionOrder)
+		return plan
 	}
 	if len(candidates) == 0 {
 		plan.selectionOrder = s.buildOpenAISelectionOrder(req, plan)
@@ -2086,6 +2108,13 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 	if err != nil {
 		return nil, 0, 0, 0, err
 	}
+	if state := selectedWorkbench(ctx); state != nil {
+		state.observePool(filtered, loadMap)
+		if state.policy.Mode == "active" {
+			req.SubscriptionPriority = false
+			return s.selectByLoadBalanceCandidates(ctx, req, filtered, loadMap, budget, filterStats)
+		}
+	}
 	// Preserve BPS preference across subscription/compact priority partitions,
 	// but try native capacity before committing a request to a BPS wait plan.
 	if req.Platform == PlatformOpenAI && strings.TrimSpace(req.RequestedModel) != "" && !s.service.balancesPriorityProtocols(req) {
@@ -2421,6 +2450,9 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	ctx = withOpenAIProxyQuarantineTransport(ctx, req.RequiredTransport)
 	if account == nil {
 		return false, "account_nil"
+	}
+	if state := selectedWorkbench(ctx); state != nil && state.policy.Mode == "active" && !state.policy.allowed(account.ID, time.Now()) {
+		return false, "workbench_ineligible"
 	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return false, "group_membership_changed"
@@ -2990,7 +3022,7 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	platform string,
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
-) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+) (result *AccountSelectionResult, finalDecision OpenAIAccountScheduleDecision, finalErr error) {
 	if err := s.checkPrimaryOnlyPreviousResponseOwner(ctx, groupID, previousResponseID); err != nil {
 		return nil, OpenAIAccountScheduleDecision{}, err
 	}
@@ -3024,7 +3056,38 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 		stickyAccountID, stickyReadErr = s.getStickySessionAccountID(ctx, groupID, sessionHash)
 	}
 	ctx = withOpenAIStickyBindingSnapshot(ctx, groupID, sessionHash, stickyAccountID, stickyReadErr == nil || errors.Is(stickyReadErr, ErrStickySessionNotFound))
-	scheduler := s.getOpenAIAccountScheduler(ctx, openAISameAccountRetryFromContext(ctx).accountID > 0 || platform == PlatformQwen || s.strictOpenAISessionAffinity(groupID, platform, requiredImageCapability) || openAIAgentRecoveryBound(ctx) || (platform == PlatformOpenAI && requiredImageCapability == "" && useUpstreamTokenCost && priorityApplies(priority, OpenAIAccountScheduleRequest{GroupID: groupID, RequestedModel: requestedModel, HistoryModel: observation.model})))
+	if platform == PlatformOpenAI && requiredImageCapability == "" && inRepairPilot(ctx, groupID, requestedModel) {
+		var err error
+		if !OpenAIImageGenerationIntentFromContext(ctx) {
+			var state *workbenchSelection
+			ctx, state, err = s.workbenchSelectionContext(ctx)
+			if err != nil {
+				return nil, decision, err
+			}
+			if state != nil {
+				defer func() { s.recordWorkbench(state, result, finalDecision) }()
+				if state.policy.Mode == "active" {
+					owners := []int64{guardianParentAccountID, openAISameAccountRetryFromContext(ctx).accountID}
+					if s.strictOpenAISessionAffinity(groupID, platform, requiredImageCapability) || ctx.Value(openAIEncryptedReasoningAffinityKey{}) == true || preserveGuardianParentBinding {
+						owners = append(owners, stickyAccountID)
+					}
+					if previousResponseID != "" {
+						previousResponseCanMove = false
+					}
+					for _, owner := range owners {
+						if owner > 0 && !state.policy.allowed(owner, time.Now()) {
+							return nil, decision, denyOpenAITurn("workbench_owner_ineligible")
+						}
+					}
+				}
+			}
+		}
+		ctx, excludedIDs, err = s.applyRepairExclusions(ctx, groupID, previousResponseID, stickyAccountID, guardianParentAccountID, excludedIDs)
+		if err != nil {
+			return nil, decision, err
+		}
+	}
+	scheduler := s.getOpenAIAccountScheduler(ctx, workbenchActive(ctx) || openAISameAccountRetryFromContext(ctx).accountID > 0 || platform == PlatformQwen || s.strictOpenAISessionAffinity(groupID, platform, requiredImageCapability) || openAIAgentRecoveryBound(ctx) || (platform == PlatformOpenAI && requiredImageCapability == "" && useUpstreamTokenCost && priorityApplies(priority, OpenAIAccountScheduleRequest{GroupID: groupID, RequestedModel: requestedModel, HistoryModel: observation.model})))
 	if scheduler == nil {
 		decision.Layer = openAIAccountScheduleLayerLoadBalance
 		if selection, hit, err := s.selectLegacyAccountByPreviousResponse(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform); err != nil {
@@ -3159,6 +3222,9 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	}
 
 	stickyWeighted := s.isOpenAIAdvancedSchedulerStickyWeightedEnabled(ctx)
+	if workbenchActive(ctx) && !preserveGuardianParentBinding && ctx.Value(openAIEncryptedReasoningAffinityKey{}) != true {
+		stickyWeighted = true
+	}
 	subscriptionPriority := s.isOpenAIAdvancedSchedulerSubscriptionPriorityEnabled(ctx)
 	stickyPreviousAccountID := int64(0)
 	if stickyWeighted && previousResponseCanMove && strings.TrimSpace(previousResponseID) != "" && platform == PlatformOpenAI {

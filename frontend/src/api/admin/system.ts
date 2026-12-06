@@ -18,6 +18,10 @@ export interface VersionInfo {
   release_info?: ReleaseInfo
   cached: boolean
   warning?: string
+  private_site?: string
+  deployment_enabled?: boolean
+  deployment_phase?: string
+  database_rollback?: string
   build_type: string // "source" for manual builds, "release" for CI builds
 }
 
@@ -40,9 +44,27 @@ export async function checkUpdates(force = false): Promise<VersionInfo> {
   return data
 }
 
+export interface DeploymentJob {
+  phase: string
+  operation: string
+  to: string
+  code?: string
+}
+
+export interface DeploymentStatus {
+  job: DeploymentJob | null
+  rollback_target?: string
+}
+
+export async function getDeploymentStatus(): Promise<DeploymentStatus> {
+  const { data } = await apiClient.get<DeploymentStatus>('/admin/system/deployment-status')
+  return data
+}
+
 export interface UpdateResult {
   message: string
   need_restart: boolean
+  job?: DeploymentJob
 }
 
 export interface RollbackVersionInfo {
@@ -73,8 +95,8 @@ const UPDATE_REQUEST_TIMEOUT_MS = 15 * 60 * 1000
  * Perform system update
  * Downloads and applies the latest version
  */
-export async function performUpdate(): Promise<UpdateResult> {
-  const { data } = await apiClient.post<UpdateResult>('/admin/system/update', undefined, {
+export async function performUpdate(version?: string): Promise<UpdateResult> {
+  const { data } = await apiClient.post<UpdateResult>('/admin/system/update', version ? { version } : undefined, {
     timeout: UPDATE_REQUEST_TIMEOUT_MS
   })
   return data

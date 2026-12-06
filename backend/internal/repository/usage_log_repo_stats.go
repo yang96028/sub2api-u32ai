@@ -785,7 +785,7 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 				actual_cost,
 				COALESCE(account_stats_cost, usage_free_tier_quote(customer_cost_details, rate_multiplier), total_cost) * COALESCE(account_rate_multiplier, 1) AS account_cost,
 				duration_ms
-			FROM usage_logs
+			FROM %s
 			%s
 		)
 		SELECT
@@ -809,7 +809,7 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 			(upstream_endpoint),
 			(inbound_endpoint, upstream_endpoint)
 		)
-	`, buildWhere(conditions))
+	`, userUsageSource(filters.UserID, false), buildWhere(conditions))
 
 	stats := &UsageStats{}
 	var totalAccountCost float64

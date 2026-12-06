@@ -109,9 +109,9 @@ func ProvideRouter(
 	settingService.Serverless = manager
 	settingService.IPRisk = iprisk.New(settingService.IPRiskStore(), redisClient, serverless.NewGeoJSResolver(redisClient), strings.EqualFold(os.Getenv("IP_RISK_DISABLED"), "true"))
 	settingService.IPRisk.Start()
-	if cfg.Runtime.Role != config.RuntimeRoleGateway && handlers.Admin != nil && handlers.Admin.Setting != nil {
+	if cfg.ServesPrimaryHTTP() && handlers.Admin != nil && handlers.Admin.Setting != nil {
 		handlers.Admin.Setting.SetKeyRiskAPIKeys(apiKeyService)
-		stop, err := handlers.Admin.Setting.StartKeyRisk(cfg.Database.DSN())
+		stop, err := handlers.Admin.Setting.StartKeyRisk(cfg.Database.DSN(), cfg.RunsBackgroundJobs())
 		if err != nil {
 			slog.Warn("key risk initialization failed")
 		} else {

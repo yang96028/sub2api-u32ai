@@ -416,7 +416,10 @@ class ComposeAdapter:
             os.fsync(stream.fileno())
         with paths[0].open("rb") as stream:
             require(stream.read(5) == b"PGDMP" and paths[0].stat().st_size > 5, "lab_backup_invalid")
-            stream.seek(0)
+        # Reopen rather than rewinding the buffered reader. A Python seek
+        # within its read buffer need not rewind the OS descriptor inherited
+        # by Docker, which could leave pg_restore reading a truncated archive.
+        with paths[0].open("rb", buffering=0) as stream:
             self._run("exec", "-i", db, "pg_restore", "--exit-on-error", "--file=/dev/null",
                       stdin=stream, stdout=subprocess.DEVNULL, timeout=600, strict=True)
         with self._new(paths[1]) as stream:

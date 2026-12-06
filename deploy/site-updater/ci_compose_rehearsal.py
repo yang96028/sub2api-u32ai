@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import time
 
-from compose_adapter import ComposeAdapter, LabConfig
+from compose_adapter import ComposeAdapter, LabConfig, _hash_file
 from deployment import Build, Engine, IMAGE, Journal
 from deployment_bridge import DeploymentBridge
 from updater import require
@@ -82,8 +82,10 @@ def run(args):
             raise RuntimeError(state)
         job = state["deployment_job"]
         files = root / "backups" / job["job"]
-        require(set(json.loads((files / "verified.json").read_text())) == {"database.dump", "compose.json"}
-                and Build.read(adapter.current(), args.site) == build and adapter.migration_state() == schema,
+        receipt = json.loads((files / "verified.json").read_text())
+        expected_receipt = {name: _hash_file(files / name) for name in ("database.dump", "compose.json")}
+        require(receipt == expected_receipt, "fixture_backup_receipt_mismatch")
+        require(Build.read(adapter.current(), args.site) == build and adapter.migration_state() == schema,
                 "fixture_verification_failed")
         expected_rows = b"before-upgrade" if op == "upgrade" else b"after-upgrade\nbefore-upgrade"
         require(adapter._database()[0] == db_id

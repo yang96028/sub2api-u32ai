@@ -1,6 +1,7 @@
 """Offline contract tests: never connect to Docker, GHCR, SSH, or PostgreSQL."""
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -118,7 +119,8 @@ class FakeDocker:
             return self.ok()
         if args[:4] == ("exec", "-i", "2" * 64, "pg_restore"):
             assert args[4:] == ("--exit-on-error", "--file=/dev/null")
-            assert kwargs["stdin"].read() == b"PGDMPtest"
+            # Docker inherits the OS descriptor, not Python's buffered state.
+            assert os.read(kwargs["stdin"].fileno(), 64) == b"PGDMPtest"
             return subprocess.CompletedProcess(args, int(self.bad_restore), None, b"")
         raise AssertionError(args)
 

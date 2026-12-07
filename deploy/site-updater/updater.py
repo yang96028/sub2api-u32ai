@@ -139,13 +139,16 @@ def allowed_asset_redirect(url):
 class GitHub:
     def __init__(self, token, *, public_u32_catalog=False):
         self.public_u32_catalog = public_u32_catalog
-        require(matches(r"[A-Za-z0-9_]{1,512}", token), "invalid_credential")
+        require((token is None and public_u32_catalog) or matches(r"[A-Za-z0-9_]{1,512}", token),
+                "invalid_credential")
         self.token = token
         self.opener = build_opener(ProxyHandler({}), NoRedirect())
 
     def fetch(self, path, *, asset=False):
-        headers = {"Authorization": "Bearer " + self.token, "User-Agent": "sub2api-site-updater-scaffold",
+        headers = {"User-Agent": "sub2api-site-updater-scaffold",
                    "Accept": "application/octet-stream" if asset else "application/vnd.github+json"}
+        if self.token is not None:
+            headers["Authorization"] = "Bearer " + self.token
         request = Request(API + path, headers=headers)
         try:
             response = self.opener.open(request, timeout=5)
@@ -405,15 +408,18 @@ def run(args):
     require(sys.platform == "linux" and fcntl is not None and hasattr(socket, "SO_PEERCRED"), "linux_required")
     require(os.geteuid() != 0, "dedicated_unprivileged_service_uid_required")
     os.umask(0o077)
-    require(all(path.is_absolute() for path in (args.config, args.token_file, args.state_dir, args.socket_dir)),
-            "absolute_paths_required")
+    paths = (args.config, args.state_dir, args.socket_dir)
+    require(all(path.is_absolute() for path in paths)
+            and (args.token_file is None or args.token_file.is_absolute()), "absolute_paths_required")
     config = validate_config(decode(secure_read(args.config, MAX_METADATA)))
     require(config["peer_uid"] != os.geteuid(), "peer_uid_must_differ_from_service_uid")
-    try:
-        token = secure_read(args.token_file, 1024, secret=True).decode("ascii").strip()
-    except UnicodeError:
-        raise Rejected("invalid_credential") from None
     require(not args.public_u32_catalog or config["site"] == "u32ai", "public_catalog_site_mismatch")
+    token = None
+    if args.token_file is not None:
+        try:
+            token = secure_read(args.token_file, 1024, secret=True).decode("ascii").strip()
+        except UnicodeError:
+            raise Rejected("invalid_credential") from None
     github = GitHub(token, public_u32_catalog=args.public_u32_catalog)
     safe_directory(args.state_dir, private=True)
     socket_dir = safe_directory(args.socket_dir, private=False)
@@ -436,8 +442,9 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("config", "token-file", "state-dir", "socket-dir"):
+    for option in ("config", "state-dir", "socket-dir"):
         parser.add_argument("--" + option, type=Path, required=True)
+    parser.add_argument("--token-file", type=Path, help="required for private release catalogs")
     parser.add_argument("--public-u32-catalog", action="store_true", help="read U32AI releases from its fixed public source repository")
     parser.add_argument("--lab-deployment-config", type=Path, help="enable mutations only for a qualified disposable lab project")
     try:

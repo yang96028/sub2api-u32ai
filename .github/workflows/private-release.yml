@@ -67,6 +67,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check registry prerequisites before building
+        run: bash deploy/private-release/publish.sh --preflight-only
+        env:
+          ALLOW_FIRST_PACKAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.bootstrap_package }}
+          PACKAGE_AUDIT_TOKEN: ${{ secrets.PRIVATE_PACKAGE_AUDIT_TOKEN }}
       - run: bash deploy/private-release/build-smoke.sh "$VERSION" "sub2api-$SITE-private" "$GITHUB_SHA"
       - run: bash deploy/private-release/publish.sh
         env:

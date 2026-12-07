@@ -25,6 +25,25 @@ class BridgeTests(unittest.TestCase):
         self.bridge._run("upgrade", self.tag)
         self.assertEqual(self.bridge.dispatch({"op": "deployment-status"})["deployment_job"]["phase"], "succeeded")
 
+    def test_terminal_journal_does_not_stop_polling_before_worker_finalizes(self):
+        old = "v2.26.0-u32ai.1"
+        self.inspection.config.update(reference_version=old, allowed_releases={
+            old: {"digest": "old-digest"}, self.tag: {"digest": "current-digest"},
+        })
+        with patch("deployment_bridge.threading.Thread"):
+            self.bridge.dispatch(self.message)
+        committed = {"job": "new-job", "phase": "succeeded", "operation": "upgrade",
+                     "from": old, "to": self.tag, "from_digest": "old-digest", "to_digest": "current-digest"}
+        self.engine.journal.last.return_value = committed
+        status = self.bridge.dispatch({"op": "deployment-status"})
+        self.assertNotEqual(status["deployment_job"]["phase"], "succeeded")
+        self.assertIsNone(status["rollback_target"])
+        self.engine.run.return_value = committed
+        self.bridge._run("upgrade", self.tag)
+        status = self.bridge.dispatch({"op": "deployment-status"})
+        self.assertEqual(status["deployment_job"], committed)
+        self.assertEqual(status["rollback_target"], old)
+
     def test_rejects_cross_site_and_arbitrary_parameters(self):
         for message in (dict(self.message, image="anything"), dict(self.message, version="v2.26.0-x32ai.2"),
                         dict(self.message, version="v2.26.0-u32ai.3")):

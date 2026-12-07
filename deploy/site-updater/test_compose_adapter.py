@@ -1,6 +1,7 @@
 """Offline contract tests: never connect to Docker, GHCR, SSH, or PostgreSQL."""
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -21,10 +22,10 @@ IMAGE = "ghcr.io/yang96028/sub2api-u32ai"
 OLD = Build(SITE, "v2.26.0-u32ai.1", IMAGE, digest("a"), "1" * 40)
 NEW = Build(SITE, "v2.26.0-u32ai.2", IMAGE, digest("b"), "2" * 40)
 OTHER = Build("x32ai", "v2.26.0-x32ai.2", "ghcr.io/yang96028/sub2api-x32ai", digest("b"), "2" * 40)
-DB = "postgres@" + digest("c")
+DB = "registry.example:5000/postgres@" + digest("c")
 APP_ENV = {"DATABASE_HOST": "postgres", "DATABASE_PORT": "5432", "DATABASE_DBNAME": "labdb", "DATABASE_USER": "postgres"}
 MIGRATIONS = b'[["001_lab.sql","' + b"3" * 64 + b'"]]'
-SCHEMA = b"-- PostgreSQL database dump complete\n"
+SCHEMA = b"\\restrict SiteUpdaterLabSchemaFingerprint\nCREATE TABLE fixture (id integer);\n\\unrestrict SiteUpdaterLabSchemaFingerprint\n"
 JOB = "1" * 32
 
 
@@ -67,7 +68,8 @@ class FakeDocker:
                                  "--env-file", str(c.env_file), "--file", str(c.compose_file))
             reference = kwargs["env"]["SITE_IMAGE"]
             if args[9:] == ("config", "--format", "json"):
-                model = {"name": c.project, "services": {c.app: {"image": reference, "environment": self.env},
+                model = {"name": c.project, "services": {c.app: {"image": reference, "environment": self.env,
+                                                              "entrypoint": None, "command": None},
                           c.postgres: {"image": DB}}}
                 if self.changed_model:
                     model["services"][c.app]["privileged"] = True
@@ -117,7 +119,8 @@ class FakeDocker:
             return self.ok()
         if args[:4] == ("exec", "-i", "2" * 64, "pg_restore"):
             assert args[4:] == ("--exit-on-error", "--file=/dev/null")
-            assert kwargs["stdin"].read() == b"PGDMPtest"
+            # Docker inherits the OS descriptor, not Python's buffered state.
+            assert os.read(kwargs["stdin"].fileno(), 64) == b"PGDMPtest"
             return subprocess.CompletedProcess(args, int(self.bad_restore), None, b"")
         raise AssertionError(args)
 
@@ -199,16 +202,21 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(self.runner.switches(), [])
 
     def test_manifest_claim_does_not_override_schema_pin(self):
-        self.runner.schema += b"changed"
+        self.runner.schema = SCHEMA.replace(b"id integer", b"id bigint")
         result = self.engine.run("upgrade", NEW.version)
         self.assertEqual(result["code"], "lab_schema_unqualified")
         self.assertEqual(self.runner.switches(), [])
+
+    def test_truncated_schema_dump_never_qualifies(self):
+        self.runner.schema = SCHEMA.rsplit(b"\\unrestrict", 1)[0]
+        with self.assertRaisesRegex(Rejected, "lab_schema_dump_incomplete"):
+            self.adapter.migration_state()
 
     def test_token_changes_for_migrations_and_ddl(self):
         self.runner.rows = MIGRATIONS.replace(b"3", b"4")
         self.assertNotEqual(self.token, self.adapter.migration_state())
         self.runner.rows = MIGRATIONS
-        self.runner.schema += b"changed"
+        self.runner.schema = SCHEMA.replace(b"id integer", b"id bigint")
         self.assertNotEqual(self.token, self.adapter.migration_state())
 
     def test_db_replacement_after_backup_is_denied(self):
@@ -218,7 +226,7 @@ class AdapterTest(unittest.TestCase):
             self.adapter.switch(NEW)
 
     def test_failed_or_truncated_backups_never_switch(self):
-        for attribute, code in (("bad_archive", "lab_backup_invalid"), ("bad_restore", "lab_command_failed")):
+        for attribute, code in (("bad_archive", "lab_backup_invalid"), ("bad_restore", "lab_pg_restore_failed")):
             with self.subTest(attribute=attribute):
                 setattr(self.runner, attribute, True)
                 self.assertEqual(self.engine.run("upgrade", NEW.version)["code"], code)
@@ -235,7 +243,7 @@ class AdapterTest(unittest.TestCase):
     def test_compose_policy_changes_are_denied(self):
         self.prepare()
         self.runner.changed_model = True
-        with self.assertRaisesRegex(Rejected, "lab_compose_invalid"):
+        with self.assertRaisesRegex(Rejected, "lab_compose_service_invalid"):
             self.adapter.switch(NEW)
 
     def test_current_rejects_wrong_digest_version_and_multiple_containers(self):
@@ -270,7 +278,7 @@ class AdapterTest(unittest.TestCase):
     def test_migration_drift_disables_recovery(self):
         self.prepare()
         self.adapter.switch(NEW)
-        self.runner.schema += b"changed"
+        self.runner.schema = SCHEMA.replace(b"id integer", b"id bigint")
         with self.assertRaisesRegex(Rejected, "lab_switch_state_changed"):
             self.adapter.switch(OLD)
         self.assertEqual(len(self.runner.switches()), 1)

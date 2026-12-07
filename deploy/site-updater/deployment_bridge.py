@@ -1,6 +1,7 @@
 """Asynchronous, version-only bridge from the restricted socket to the engine."""
 import threading
 
+from deployment import REQUIRES_INTERVENTION, TERMINAL
 from updater import Rejected, fields, require, version
 
 
@@ -25,11 +26,16 @@ class DeploymentBridge:
         if operation == "deployment-status":
             require(fields(message, {"op"}), "invalid_request_fields")
             with self.lock:
-                job = self.result or self.engine.journal.last()
-                if self.pending and (not job or job.get("to") != self.pending["to"] or job.get("job") == self.prior_job):
+                committed = self.engine.journal.last()
+                job = self.result or committed
+                # A durable terminal entry can briefly precede the worker's
+                # update of the in-memory reference and rollback eligibility.
+                # Don't tell clients to stop polling during that interval.
+                if self.pending and (not job or job.get("to") != self.pending["to"]
+                                     or job.get("job") == self.prior_job
+                                     or job.get("phase") in TERMINAL | REQUIRES_INTERVENTION):
                     job = self.pending
                 rollback_target = None
-                committed = self.engine.journal.last()
                 pins = self.inspection.config["allowed_releases"]
                 if (not self.pending and committed and committed.get("phase") == "succeeded"
                         and committed.get("operation") == "upgrade"

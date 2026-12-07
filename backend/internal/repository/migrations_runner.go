@@ -219,6 +219,11 @@ func checkMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 	if !locked {
 		return errors.New("database migration is in progress; retry validation after the migrator exits")
 	}
+	if plan, ok := fsys.(siteMigrationPlan); ok {
+		if err := plan.validate(ctx, tx); err != nil {
+			return err
+		}
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT filename, checksum FROM schema_migrations")
 	if err != nil {
 		return fmt.Errorf("read schema_migrations (run migrations before starting in validate mode): %w", err)

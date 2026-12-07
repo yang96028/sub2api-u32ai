@@ -11,9 +11,10 @@ migration_ids=(
   400_compat_u32_request_diagnostics.sql
   400_restore_u32_request_diagnostics.sql
   404_u32_user_usage_history.sql
+  405_u32_dashboard_usage_cover_notx.sql
 )
 case "$site" in
-  u32ai) expected_site_migrations=3; expected_routing=t; copied_flag=0 ;;
+  u32ai) expected_site_migrations=4; expected_routing=t; copied_flag=0 ;;
   x32ai) expected_site_migrations=0; expected_routing=f; copied_flag=1 ;;
   *) exit 2 ;;
 esac
@@ -64,9 +65,9 @@ wait_for 60 pg_ready || { docker logs --tail 80 "$pg" >&2; fail 'Postgres not re
 wait_for 30 redis_ready || { docker logs --tail 80 "$redis" >&2; fail 'Redis not ready'; }
 
 start_app() {
-  local archive=$1
+  local archive=$1 migration_mode=${2:-apply}
   docker run -d --name "$app" --network "$network" \
-    -e AUTO_SETUP=true -e SETUP_MIGRATION_TIMEOUT_SECONDS=150 \
+    -e AUTO_SETUP=true -e SETUP_MIGRATION_TIMEOUT_SECONDS=150 -e "DATABASE_MIGRATION_MODE=$migration_mode" \
     -e DATABASE_HOST="$pg" -e DATABASE_USER=postgres -e DATABASE_PASSWORD=smoke-only \
     -e DATABASE_DBNAME=postgres -e DATABASE_SSLMODE=disable -e REDIS_HOST="$redis" \
     -e ADMIN_EMAIL=admin@smoke.invalid -e 'ADMIN_PASSWORD=Smoke-fixture-only-2026!' \
@@ -158,7 +159,7 @@ if [[ "$site" == u32ai ]]; then
   python3 deploy/private-release/smoke/assert_usage.py "$app" control@smoke.invalid 13 9002
   archive_identity=$(migration_identity)
   docker rm -fv "$app" >/dev/null
-  start_app 1
+  start_app 1 validate
   wait_healthy
   expect "$(migration_identity)" "$archive_identity" 'archive migration identities changed on restart'
   python3 deploy/private-release/smoke/assert_usage.py "$app" "$owner" 11 9001

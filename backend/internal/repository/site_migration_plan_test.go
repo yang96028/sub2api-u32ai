@@ -47,6 +47,7 @@ func TestSiteMigrationPlanFiltersEmbeddedMigrations(t *testing.T) {
 				"400_compat_u32_request_diagnostics.sql":  tt.includeU32,
 				"400_restore_u32_request_diagnostics.sql": tt.includeU32,
 				"404_u32_user_usage_history.sql":          tt.includeArchive,
+				"405_u32_dashboard_usage_cover_notx.sql":  tt.includeU32,
 			}
 			for name, included := range siteOnly {
 				require.Contains(t, all, name)

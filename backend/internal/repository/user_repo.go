@@ -494,6 +494,7 @@ func normalizeEmailAuthIdentitySubject(email string) string {
 	if strings.HasSuffix(normalized, service.LinuxDoConnectSyntheticEmailDomain) ||
 		strings.HasSuffix(normalized, service.OIDCConnectSyntheticEmailDomain) ||
 		strings.HasSuffix(normalized, service.WeChatConnectSyntheticEmailDomain) ||
+		strings.HasSuffix(normalized, service.QQConnectSyntheticEmailDomain) ||
 		strings.HasSuffix(normalized, service.DingTalkConnectSyntheticEmailDomain) {
 		return ""
 	}
@@ -763,6 +764,20 @@ func userListOrder(params pagination.PaginationParams) []func(*entsql.Selector) 
 	return []func(*entsql.Selector){dbent.Desc(field), dbent.Desc(dbuser.FieldID)}
 }
 
+// The existing (user_id, created_at) index can stop after one entry per user.
+// MAX/GROUP BY across the batch instead scans each user's entire history.
+const userLatestUsageQuery = `
+	SELECT requested.user_id, latest.created_at AS last_used_at
+	FROM (SELECT DISTINCT unnest($1::bigint[]) AS user_id) AS requested
+	CROSS JOIN LATERAL (
+		SELECT created_at
+		FROM usage_logs
+		WHERE user_id = requested.user_id
+		ORDER BY created_at DESC
+		LIMIT 1
+	) AS latest
+`
+
 func (r *userRepository) GetLatestUsedAtByUserIDs(ctx context.Context, userIDs []int64) (map[int64]*time.Time, error) {
 	result := make(map[int64]*time.Time, len(userIDs))
 	if len(userIDs) == 0 {
@@ -772,19 +787,7 @@ func (r *userRepository) GetLatestUsedAtByUserIDs(ctx context.Context, userIDs [
 		return nil, fmt.Errorf("sql executor is not configured")
 	}
 
-	const query = `
-		SELECT requested.user_id, latest.created_at
-		FROM (SELECT DISTINCT unnest($1::bigint[]) AS user_id) AS requested
-		CROSS JOIN LATERAL (
-			SELECT ul.created_at
-			FROM usage_logs AS ul
-			WHERE ul.user_id = requested.user_id
-			ORDER BY ul.created_at DESC
-			LIMIT 1
-		) AS latest
-	`
-
-	rows, err := r.sql.QueryContext(ctx, query, pq.Array(userIDs))
+	rows, err := r.sql.QueryContext(ctx, userLatestUsageQuery, pq.Array(userIDs))
 	if err != nil {
 		return nil, err
 	}
@@ -1600,7 +1603,7 @@ func userSignupSourceOrDefault(signupSource string) string {
 	switch strings.TrimSpace(strings.ToLower(signupSource)) {
 	case "", "email":
 		return "email"
-	case "linuxdo", "wechat", "oidc", "dingtalk":
+	case "linuxdo", "wechat", "oidc", "dingtalk", "qq":
 		return strings.TrimSpace(strings.ToLower(signupSource))
 	default:
 		return "email"

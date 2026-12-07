@@ -1,5 +1,6 @@
 export default {
   common: {
+    retry: '重试',
     qwenPlatformHint: 'Qwen 使用 OpenAI 兼容接口，按独立平台统计。已有 OpenAI 账号和分组不会自动迁移。',
     qwenCache: {
       title: 'Qwen 缓存与会话',
@@ -188,6 +189,24 @@ export default {
 
   // Navigation
   nav: {
+    customerSummary: {
+      knownDayBoundary: '自然日 · {timezone} {offset}',
+      title: '账户摘要',
+      balance: '账户余额',
+      today: '今日实际消费',
+      dayBoundary: '服务端统计时区自然日（具体时区未返回）',
+      updated: '摘要更新于 {time}',
+      notLoaded: '摘要尚未加载',
+      refresh: '刷新消费摘要',
+      stale: '保留上次成功结果，待刷新。',
+    },
+    customerWorkspace: '工作台与密钥',
+    customerTools: '接入与工具',
+    customerAccount: '费用与账户',
+    customerSupport: '状态、公告与支持',
+    customerConnect: '接入中心',
+    customerBilling: '账单概览',
+
     dashboard: '仪表盘',
     announcements: '公告',
     apiKeys: 'API 密钥',
@@ -345,6 +364,13 @@ export default {
       completing: '正在完成注册...',
       completeRegistrationFailed: '注册失败，请检查邀请码后重试。'
     },
+    qq: {
+      signIn: '使用 QQ 登录',
+      callbackTitle: '正在完成 QQ 登录',
+      callbackProcessing: '正在验证 QQ 登录信息，请稍候…',
+      callbackHint: '如果页面未自动跳转，请返回登录页重试。',
+      callbackMissingToken: '登录凭证缺失，请重新使用 QQ 登录。',
+    },
     dingtalk: {
       signIn: '钉钉登录',
       callbackTitle: '正在完成钉钉登录',
@@ -420,6 +446,7 @@ export default {
       wechatNotConfigured: '微信登录尚未配置。'
     },
     linuxdoCallbackPageTitle: 'LinuxDo 登录回调',
+    qqCallbackPageTitle: 'QQ 登录回调',
     dingtalkCallbackPageTitle: '钉钉登录回调',
     dingtalkProviderName: '钉钉',
     oidcCallbackPageTitle: 'OIDC 登录回调',

@@ -1520,9 +1520,16 @@
             <span><span class="block text-sm text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.longContext") }}</span><span class="block text-xs text-gray-500">{{ t("admin.groups.modelPricing.longContextHint") }}</span></span>
           </label>
           <div class="mt-3 space-y-2">
-            <PricingEntryCard :notice-user-id="authStore.user?.id" v-for="(entry, index) in createForm.model_pricing" :key="index" :entry="entry" :platform="createForm.platform" hide-token-intervals @update="createForm.model_pricing[index] = $event" @remove="createForm.model_pricing.splice(index, 1)" />
+            <PricingEntryCard :notice-user-id="authStore.user?.id" v-for="(entry, index) in createForm.model_pricing" :key="index" :entry="entry" :platform="createForm.platform" hide-token-intervals @update="updateGroupPricingEntry(createForm, createToolPrices, index, $event)" @remove="createForm.model_pricing.splice(index, 1)" />
           </div>
         </div>
+
+        <DeepseekToolPricingFields
+          v-if="createForm.platform === 'deepseek'"
+          v-model="createToolPrices"
+          :notice-user-id="authStore.user?.id"
+          :generic-pricing="createForm.model_pricing"
+        />
 
         <!-- Grok Voice 显式定价（仅 grok 平台） -->
         <div
@@ -1607,6 +1614,23 @@
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {{ t("admin.groups.openaiFast.hint") }}
           </p>
+          <div class="mt-3 pl-4 border-l-2 border-gray-200 dark:border-dark-400">
+            <div class="flex items-center justify-between gap-4">
+              <label class="text-sm text-gray-600 dark:text-gray-400">
+                {{ t("admin.groups.openaiFast.fastOAuthOnly") }}
+                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly" :user-id="authStore.user?.id" />
+              </label>
+              <Toggle
+                data-testid="create-force-openai-fast-oauth-only"
+                :aria-label="t('admin.groups.openaiFast.fastOAuthOnly')"
+                v-model="createForm.force_openai_fast_oauth_only"
+                :disabled="!createForm.force_openai_fast"
+              />
+            </div>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              {{ t("admin.groups.openaiFast.fastOAuthOnlyHint") }}
+            </p>
+          </div>
           <div class="flex items-center justify-between gap-4 mt-4">
             <label class="text-sm text-gray-600 dark:text-gray-400">
               {{ t("admin.groups.openaiFast.forceUltrafast") }}
@@ -1621,6 +1645,23 @@
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {{ t("admin.groups.openaiFast.ultrafastHint") }}
           </p>
+          <div class="mt-3 pl-4 border-l-2 border-gray-200 dark:border-dark-400">
+            <div class="flex items-center justify-between gap-4">
+              <label class="text-sm text-gray-600 dark:text-gray-400">
+                {{ t("admin.groups.openaiFast.ultrafastOAuthOnly") }}
+                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly" :user-id="authStore.user?.id" />
+              </label>
+              <Toggle
+                data-testid="create-force-openai-ultrafast-oauth-only"
+                :aria-label="t('admin.groups.openaiFast.ultrafastOAuthOnly')"
+                v-model="createForm.force_openai_ultrafast_oauth_only"
+                :disabled="!createForm.force_openai_ultrafast"
+              />
+            </div>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              {{ t("admin.groups.openaiFast.ultrafastOAuthOnlyHint") }}
+            </p>
+          </div>
           <div class="flex items-center justify-between gap-4 mt-4">
             <label class="text-sm text-gray-600 dark:text-gray-400">
               {{ t("admin.groups.openaiFast.free") }}
@@ -3192,9 +3233,16 @@
             <span><span class="block text-sm text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.longContext") }}</span><span class="block text-xs text-gray-500">{{ t("admin.groups.modelPricing.longContextHint") }}</span></span>
           </label>
           <div class="mt-3 space-y-2">
-            <PricingEntryCard :notice-user-id="authStore.user?.id" v-for="(entry, index) in editForm.model_pricing" :key="index" :entry="entry" :platform="editForm.platform" hide-token-intervals @update="editForm.model_pricing[index] = $event" @remove="editForm.model_pricing.splice(index, 1)" />
+            <PricingEntryCard :notice-user-id="authStore.user?.id" v-for="(entry, index) in editForm.model_pricing" :key="index" :entry="entry" :platform="editForm.platform" hide-token-intervals @update="updateGroupPricingEntry(editForm, editToolPrices, index, $event)" @remove="editForm.model_pricing.splice(index, 1)" />
           </div>
         </div>
+
+        <DeepseekToolPricingFields
+          v-if="editForm.platform === 'deepseek'"
+          v-model="editToolPrices"
+          :notice-user-id="authStore.user?.id"
+          :generic-pricing="editForm.model_pricing"
+        />
 
         <!-- Grok Voice 显式定价（仅 grok 平台） -->
         <div
@@ -3279,6 +3327,23 @@
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {{ t("admin.groups.openaiFast.hint") }}
           </p>
+          <div class="mt-3 pl-4 border-l-2 border-gray-200 dark:border-dark-400">
+            <div class="flex items-center justify-between gap-4">
+              <label class="text-sm text-gray-600 dark:text-gray-400">
+                {{ t("admin.groups.openaiFast.fastOAuthOnly") }}
+                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly" :user-id="authStore.user?.id" />
+              </label>
+              <Toggle
+                data-testid="edit-force-openai-fast-oauth-only"
+                :aria-label="t('admin.groups.openaiFast.fastOAuthOnly')"
+                v-model="editForm.force_openai_fast_oauth_only"
+                :disabled="!editForm.force_openai_fast"
+              />
+            </div>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              {{ t("admin.groups.openaiFast.fastOAuthOnlyHint") }}
+            </p>
+          </div>
           <div class="flex items-center justify-between gap-4 mt-4">
             <label class="text-sm text-gray-600 dark:text-gray-400">
               {{ t("admin.groups.openaiFast.forceUltrafast") }}
@@ -3293,6 +3358,23 @@
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {{ t("admin.groups.openaiFast.ultrafastHint") }}
           </p>
+          <div class="mt-3 pl-4 border-l-2 border-gray-200 dark:border-dark-400">
+            <div class="flex items-center justify-between gap-4">
+              <label class="text-sm text-gray-600 dark:text-gray-400">
+                {{ t("admin.groups.openaiFast.ultrafastOAuthOnly") }}
+                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly" :user-id="authStore.user?.id" />
+              </label>
+              <Toggle
+                data-testid="edit-force-openai-ultrafast-oauth-only"
+                :aria-label="t('admin.groups.openaiFast.ultrafastOAuthOnly')"
+                v-model="editForm.force_openai_ultrafast_oauth_only"
+                :disabled="!editForm.force_openai_ultrafast"
+              />
+            </div>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              {{ t("admin.groups.openaiFast.ultrafastOAuthOnlyHint") }}
+            </p>
+          </div>
           <div class="flex items-center justify-between gap-4 mt-4">
             <label class="text-sm text-gray-600 dark:text-gray-400">
               {{ t("admin.groups.openaiFast.free") }}
@@ -4385,6 +4467,10 @@ import PlatformIcon from "@/components/common/PlatformIcon.vue";
 import { platformLabel } from "@/utils/platformColors";
 import Icon from "@/components/icons/Icon.vue";
 import GroupI18nField from "@/components/admin/group/GroupI18nField.vue";
+import DeepseekToolPricingFields from "@/components/admin/group/DeepseekToolPricingFields.vue";
+import {
+  deepseekTools, matchesToolModel, splitDeepseekToolPrices, type DeepseekToolPrices,
+} from "@/components/admin/group/deepseekToolPricing";
 import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
 import GroupAntiDistillationSettings from "@/components/admin/group/GroupAntiDistillationSettings.vue";
@@ -4492,10 +4578,36 @@ const emptyGroupPricing = (): PricingFormEntry => ({
 const addGroupPricing = (entries: PricingFormEntry[]) =>
   entries.push(emptyGroupPricing());
 
+const createToolPrices = ref<DeepseekToolPrices>({});
+const editToolPrices = ref<DeepseekToolPrices>({});
+
+function updateGroupPricingEntry(
+  form: { platform: string; model_pricing: PricingFormEntry[] },
+  toolPrices: DeepseekToolPrices,
+  index: number,
+  entry: PricingFormEntry,
+) {
+  if (form.platform === "deepseek" && entry.billing_mode === "per_request") {
+    const old = form.model_pricing[index];
+    const oldModels = old.billing_mode === entry.billing_mode ? old.models : [];
+    const conflict = entry.models.find(pattern => !oldModels.includes(pattern) &&
+      deepseekTools.some(tool => matchesToolModel(pattern, tool) &&
+        (!pattern.trim().endsWith("*") || toolPrices[tool.id])));
+    if (conflict) {
+      appStore.showError(t("admin.groups.deepseekToolPricing.conflict", { rule: conflict }));
+      return;
+    }
+  }
+  form.model_pricing[index] = entry;
+}
+
+type GroupPricingEntry = PricingFormEntry & { platform?: string };
+
 const groupPricingFromAPI = (
   pricing: ChannelModelPricing[] | undefined,
-): PricingFormEntry[] =>
+): GroupPricingEntry[] =>
   (pricing || []).map((entry) => ({
+    platform: entry.platform,
     models: entry.models || [],
     billing_mode: entry.billing_mode || "token",
     input_price: perTokenToMTok(entry.input_price),
@@ -4516,13 +4628,20 @@ const groupPricingFromAPI = (
   }));
 
 const groupPricingToAPI = (
-  pricing: PricingFormEntry[],
+  pricing: GroupPricingEntry[],
   platform: string,
-): ChannelModelPricing[] =>
-  pricing
+  toolPrices: DeepseekToolPrices,
+): ChannelModelPricing[] => {
+  const entries: ChannelModelPricing[] = pricing
+    .map((entry) => ({
+      ...entry,
+      models: platform === "deepseek" || platform === "composite"
+        ? entry.models
+        : entry.models.filter((model) => !model.trim().toLowerCase().startsWith("deepseek-tools-")),
+    }))
     .filter((entry) => entry.models.length > 0)
     .map((entry) => ({
-      platform,
+      platform: platform === "composite" ? entry.platform || platform : platform,
       models: entry.models,
       billing_mode: entry.billing_mode,
       input_price: mTokToPerToken(entry.input_price),
@@ -4544,6 +4663,17 @@ const groupPricingToAPI = (
           : formIntervalsToAPI(entry.intervals || []),
       time_pricing: null,
     }));
+  if (platform === "deepseek") {
+    const patterns = entries.filter(entry => entry.billing_mode === 'per_request').flatMap(entry => entry.models);
+    for (const tool of deepseekTools) {
+      const price = toolPrices[tool.id];
+      if (price && !patterns.some(pattern => matchesToolModel(pattern, tool))) {
+        entries.push(price);
+      }
+    }
+  }
+  return entries;
+};
 
 const { t } = useI18n();
 const appStore = useAppStore();
@@ -4997,6 +5127,7 @@ const createCodexManifestDefaults = (): CodexModelsManifestConfig => ({
   enabled: false,
   account_ids: [],
   fallback_to_scheduler: false,
+  keep_hidden_auto_modes: false,
 });
 const editCodexManifestConfig = ref<CodexModelsManifestConfig>(createCodexManifestDefaults());
 const editCodexManifestAccountNames = ref<Record<number, string>>({});
@@ -5050,6 +5181,8 @@ const createForm = reactive({
   long_context_pricing_enabled: true,
   force_openai_fast: false,
   force_openai_ultrafast: false,
+  force_openai_fast_oauth_only: false,
+  force_openai_ultrafast_oauth_only: false,
   free_openai_fast: false,
   free_openai_ultrafast: false,
   model_pricing: [] as PricingFormEntry[],
@@ -5423,6 +5556,8 @@ const editForm = reactive({
   long_context_pricing_enabled: true,
   force_openai_fast: false,
   force_openai_ultrafast: false,
+  force_openai_fast_oauth_only: false,
+  force_openai_ultrafast_oauth_only: false,
   free_openai_fast: false,
   free_openai_ultrafast: false,
   model_pricing: [] as PricingFormEntry[],
@@ -5930,9 +6065,12 @@ const closeCreateModal = () => {
   createForm.long_context_pricing_enabled = true;
   createForm.force_openai_fast = false;
   createForm.force_openai_ultrafast = false;
+  createForm.force_openai_fast_oauth_only = false;
+  createForm.force_openai_ultrafast_oauth_only = false;
   createForm.free_openai_fast = false;
   createForm.free_openai_ultrafast = false;
   createForm.model_pricing = [];
+  createToolPrices.value = {};
   createForm.web_search_price_per_call = null;
   createForm.search_price_per_1k = null;
   createForm.audio_realtime_price_per_min = null;
@@ -6064,6 +6202,14 @@ const handleCreateGroup = async () => {
         createForm.platform,
         createForm.force_openai_ultrafast,
       ),
+      force_openai_fast_oauth_only: normalizeGroupOpenAIFast(
+        createForm.platform,
+        createForm.force_openai_fast_oauth_only,
+      ),
+      force_openai_ultrafast_oauth_only: normalizeGroupOpenAIFast(
+        createForm.platform,
+        createForm.force_openai_ultrafast_oauth_only,
+      ),
       free_openai_fast: normalizeGroupOpenAIFast(
         createForm.platform,
         createForm.free_openai_fast,
@@ -6075,6 +6221,7 @@ const handleCreateGroup = async () => {
       model_pricing: groupPricingToAPI(
         createForm.model_pricing,
         createForm.platform,
+        createToolPrices.value,
       ),
       daily_limit_usd: normalizeOptionalLimit(
         createForm.daily_limit_usd as number | string | null,
@@ -6218,9 +6365,13 @@ const handleEdit = async (group: AdminGroup) => {
     group.long_context_pricing_enabled ?? true;
   editForm.force_openai_fast = group.force_openai_fast ?? false;
   editForm.force_openai_ultrafast = group.force_openai_ultrafast ?? false;
+  editForm.force_openai_fast_oauth_only = group.force_openai_fast_oauth_only ?? false;
+  editForm.force_openai_ultrafast_oauth_only = group.force_openai_ultrafast_oauth_only ?? false;
   editForm.free_openai_fast = group.free_openai_fast ?? false;
   editForm.free_openai_ultrafast = group.free_openai_ultrafast ?? false;
-  editForm.model_pricing = groupPricingFromAPI(group.model_pricing);
+  const { generic, tools } = splitDeepseekToolPrices(group.platform, group.model_pricing ?? []);
+  editForm.model_pricing = groupPricingFromAPI(generic);
+  editToolPrices.value = tools;
   editForm.allow_image_generation = group.allow_image_generation ?? false;
   editForm.allow_batch_image_generation =
     group.allow_batch_image_generation ?? false;
@@ -6306,6 +6457,7 @@ const handleEdit = async (group: AdminGroup) => {
     enabled: savedCodexManifestConfig.enabled ?? false,
     account_ids: [...(savedCodexManifestConfig.account_ids ?? [])],
     fallback_to_scheduler: savedCodexManifestConfig.fallback_to_scheduler ?? false,
+    keep_hidden_auto_modes: savedCodexManifestConfig.keep_hidden_auto_modes ?? false,
   };
   editCodexManifestAccountNames.value = {};
   for (const id of editCodexManifestConfig.value.account_ids) {
@@ -6358,9 +6510,12 @@ const closeEditModal = () => {
   editForm.long_context_pricing_enabled = true;
   editForm.force_openai_fast = false;
   editForm.force_openai_ultrafast = false;
+  editForm.force_openai_fast_oauth_only = false;
+  editForm.force_openai_ultrafast_oauth_only = false;
   editForm.free_openai_fast = false;
   editForm.free_openai_ultrafast = false;
   editForm.model_pricing = [];
+  editToolPrices.value = {};
   editForm.web_search_price_per_call = null;
   editForm.search_price_per_1k = null;
   editForm.audio_realtime_price_per_min = null;
@@ -6423,6 +6578,14 @@ const handleUpdateGroup = async () => {
         editForm.platform,
         editForm.force_openai_ultrafast,
       ),
+      force_openai_fast_oauth_only: normalizeGroupOpenAIFast(
+        editForm.platform,
+        editForm.force_openai_fast_oauth_only,
+      ),
+      force_openai_ultrafast_oauth_only: normalizeGroupOpenAIFast(
+        editForm.platform,
+        editForm.force_openai_ultrafast_oauth_only,
+      ),
       free_openai_fast: normalizeGroupOpenAIFast(
         editForm.platform,
         editForm.free_openai_fast,
@@ -6434,6 +6597,7 @@ const handleUpdateGroup = async () => {
       model_pricing: groupPricingToAPI(
         editForm.model_pricing,
         editForm.platform,
+        editToolPrices.value,
       ),
       daily_limit_usd: normalizeOptionalLimit(
         editForm.daily_limit_usd as number | string | null,
@@ -6464,6 +6628,7 @@ const handleUpdateGroup = async () => {
               enabled: editCodexManifestConfig.value.enabled,
               account_ids: [...editCodexManifestConfig.value.account_ids],
               fallback_to_scheduler: editCodexManifestConfig.value.fallback_to_scheduler,
+              keep_hidden_auto_modes: editCodexManifestConfig.value.keep_hidden_auto_modes ?? false,
             }
           : createCodexManifestDefaults(),
       supported_model_scopes: normalizeSupportedModelScopesForPlatform(

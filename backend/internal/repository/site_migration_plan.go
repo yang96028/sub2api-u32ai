@@ -20,6 +20,7 @@ var u32Migrations = [...]string{
 	"400_compat_u32_request_diagnostics.sql",
 	"400_restore_u32_request_diagnostics.sql",
 	legacyHistoryMigration,
+	"405_u32_dashboard_usage_cover_notx.sql",
 }
 
 type siteMigrationPlan struct {
@@ -62,7 +63,11 @@ func (p siteMigrationPlan) Open(name string) (fs.File, error) {
 	return p.FS.Open(name)
 }
 
-func (p siteMigrationPlan) validate(ctx context.Context, conn *sql.Conn) error {
+type siteMigrationQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func (p siteMigrationPlan) validate(ctx context.Context, conn siteMigrationQuerier) error {
 	for _, name := range u32Migrations {
 		if p.includes(name) {
 			continue

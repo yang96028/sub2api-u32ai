@@ -6,6 +6,17 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { InternalAxiosRequestConfig } from 'axios'
 import { getAutoConfig } from '@/api/admin/autoConfig'
 import { defaultExcelBPSDefaults } from '@/utils/excelBPSDefaults'
+// The independently tested guard card has its own read endpoint; this editor
+// suite must not issue real XHRs or reuse unrelated account-list payloads.
+vi.mock('@/api/admin/costGuard', () => ({
+  getCostGuard: vi.fn().mockResolvedValue({
+    config: { enabled: false, auto_resume: true, max_rate_multiplier: 0, max_age_seconds: 900, hysteresis_percent: 5 },
+    revision: '2026-12-06T12:00:00Z',
+    evaluation: { status: 'disabled', reason: 'disabled', source: 'sub2api.effective_rate_multiplier', held: false }
+  }),
+  saveCostGuard: vi.fn()
+}))
+
 vi.mock('@/api/admin/autoConfig', () => ({ getAutoConfig: vi.fn() }))
 beforeEach(() => { setActivePinia(createPinia()); vi.mocked(getAutoConfig).mockResolvedValue({ excel_bps: defaultExcelBPSDefaults() } as Awaited<ReturnType<typeof getAutoConfig>>) })
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -3566,6 +3577,19 @@ describe('independent account cost multiplier', () => {
     expect(updateAccountMock.mock.calls.at(-1)?.[1]?.extra?.cost_multiplier_auto_sync).toBe(true)
     wrapper.unmount()
   })
+  it('saves explicit model sync changes and omits a stale unchanged policy', async () => {
+    const account = { ...buildAccount(), extra: { model_whitelist_auto_sync: { enabled: false } } }
+    const wrapper = mountModal(account)
+    expect(wrapper.get('[data-testid="model-auto-sync-toggle"]').attributes('aria-checked')).toBe('false')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('model_whitelist_auto_sync')
+    await wrapper.get('[data-testid="model-auto-sync-toggle"]').trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls.at(-1)?.[1]?.extra?.model_whitelist_auto_sync).toEqual({ enabled: true })
+    wrapper.unmount()
+  })
   it('rejects a negative cost before saving', async () => {
     const wrapper = mountModal()
     await wrapper.get('[data-testid="account-cost-multiplier"]').setValue(-1)
@@ -4179,5 +4203,90 @@ describe('domestic route automatic scheduling', () => {
     await reopened.get('#edit-account-form').trigger('submit.prevent')
     await flushPromises()
     expect(updateAccountMock.mock.calls[1][1].extra.domestic_route_auto_schedule).toBeUndefined()
+  })
+})
+
+
+describe('OpenAI OAuth account RPM editor', () => {
+  const oauthAccount = () => ({ ...buildAccount(), type: 'oauth', credentials: { access_token: 'synthetic' } })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(oauthAccount())
+  })
+
+  it('places a default 0 limit after group billing and saves it with unrelated extra intact', async () => {
+    const wrapper = mountModal({ ...oauthAccount(), extra: { unrelated: true } })
+    await flushPromises()
+    const input = wrapper.get<HTMLInputElement>('[data-testid="account-rpm-limit"]')
+    expect(input.element.value).toBe('0')
+    const previous = wrapper.get('[data-testid="account-rpm-setting"]').element.previousElementSibling!
+    expect(previous.querySelector('[data-testid="account-group-rate-multiplier"]')).not.toBeNull()
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledWith(1, expect.objectContaining({ extra: expect.objectContaining({ base_rpm: 0, unrelated: true }) }))
+  })
+
+  it('round-trips a custom limit and explicit zero without re-enabling a disabled account', async () => {
+    const account = { ...oauthAccount(), extra: { base_rpm: 75, unrelated: true }, base_rpm: 75 }
+    const wrapper = mountModal(account)
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="account-rpm-limit"]').element.value).toBe('75')
+    await wrapper.get('[data-testid="account-rpm-limit"]').setValue(0)
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = updateAccountMock.mock.calls[0][1].extra
+    expect(saved).toMatchObject({ base_rpm: 0, unrelated: true })
+    wrapper.unmount()
+    const reopened = mountModal({ ...oauthAccount(), extra: saved })
+    await flushPromises()
+    expect(reopened.get<HTMLInputElement>('[data-testid="account-rpm-limit"]').element.value).toBe('0')
+    await reopened.get('[data-testid="account-rpm-limit"]').setValue(333)
+    await reopened.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[1][1].extra.base_rpm).toBe(333)
+  })
+
+  it.each([-1, 1.5, 10001])('rejects an invalid limit %s before calling the API', async (limit) => {
+    const wrapper = mountModal(oauthAccount())
+    await flushPromises()
+    await wrapper.get('[data-testid="account-rpm-limit"]').setValue(limit)
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).not.toHaveBeenCalled()
+    expect(showErrorMock).toHaveBeenCalledWith('admin.accounts.quotaControl.rpmLimit.invalidLimit')
+  })
+
+  it('defaults a cleared input to 0 and excludes unsupported API key accounts', async () => {
+    const wrapper = mountModal(oauthAccount())
+    await flushPromises()
+    await wrapper.get('[data-testid="account-rpm-limit"]').setValue('')
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0][1].extra.base_rpm).toBe(0)
+    wrapper.unmount()
+    const apiKey = mountModal(buildAccount())
+    await flushPromises()
+    expect(apiKey.find('[data-testid="account-rpm-limit"]').exists()).toBe(false)
+  })
+
+  it('announces RPM independently and retains dismissal across editor reloads', async () => {
+    localStorage.removeItem('sub2api:new-feature-notices:v1:41')
+    setActivePinia(createPinia())
+    useNewFeatureNoticeStore().dismiss(41, NEW_FEATURE_NOTICES.accountEditPlatform)
+    const wrapper = mountModal(oauthAccount())
+    await flushPromises()
+    const badge = wrapper.get('[data-testid="account-rpm-setting"]').getComponent(NewFeatureBadge)
+    expect(badge.props('noticeId')).toBe(NEW_FEATURE_NOTICES.accountRPMDefault)
+    expect(badge.find('button').exists()).toBe(true)
+    await badge.get('button').trigger('click')
+    wrapper.unmount()
+    setActivePinia(createPinia())
+    const reopened = mountModal(oauthAccount())
+    await flushPromises()
+    expect(reopened.get('[data-testid="account-rpm-setting"]').getComponent(NewFeatureBadge).find('button').exists()).toBe(false)
+    expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.accountEditPlatform)).toBe(true)
+    const future = mount(NewFeatureBadge, { props: { noticeId: 'rpm-followup-fixture', userId: 41 } })
+    expect(future.find('button').exists()).toBe(true)
   })
 })

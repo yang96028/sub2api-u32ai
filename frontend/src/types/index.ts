@@ -34,7 +34,7 @@ export interface NotifyEmailEntry {
 
 // ==================== User & Auth Types ====================
 
-export type UserAuthProvider = 'email' | 'linuxdo' | 'oidc' | 'wechat' | 'github' | 'google' | 'dingtalk'
+export type UserAuthProvider = 'email' | 'linuxdo' | 'oidc' | 'wechat' | 'github' | 'google' | 'dingtalk' | 'qq'
 
 export interface UserAuthBindingStatus {
   bound?: boolean
@@ -84,6 +84,7 @@ export interface User {
   linuxdo_bound?: boolean
   oidc_bound?: boolean
   wechat_bound?: boolean
+  qq_bound?: boolean
   role: 'admin' | 'user' | 'observer' // User role for authorization
   balance: number // User balance for API usage
   frozen_balance?: number // Balance currently held by async batch jobs
@@ -102,7 +103,20 @@ export interface User {
   deleted_at?: string | null
 }
 
+export interface UserDisplayMetric {
+  value: number | null
+  sampled_at: string | null
+  stale: boolean
+}
+export interface UserDisplaySnapshot {
+  concurrency: UserDisplayMetric
+  rpm: UserDisplayMetric
+  refreshing: boolean
+}
+
 export interface AdminUser extends User {
+  live_usage?: UserDisplaySnapshot
+
   auto_credit_outstanding?: string
   // 管理员备注（普通用户接口不返回）
   notes: string
@@ -215,6 +229,11 @@ export interface LoginAgreementDocument {
 }
 
 export interface PublicSettings {
+  theme_primary?: string
+  theme_neutral?: string
+  theme_radius?: number
+  theme_font?: string
+  theme_default_mode?: string
   excel_bps_enabled?: boolean
   prism_browser_enabled?: boolean
   registration_enabled: boolean
@@ -257,6 +276,7 @@ export interface PublicSettings {
   custom_endpoints: CustomEndpoint[]
   linuxdo_oauth_enabled: boolean
   dingtalk_oauth_enabled?: boolean
+  qq_oauth_enabled?: boolean
   wechat_oauth_enabled: boolean
   wechat_oauth_open_enabled?: boolean
   wechat_oauth_mp_enabled?: boolean
@@ -666,6 +686,8 @@ export interface AdminGroup extends Group {
   // 管理端的 name / description 始终是原字段，各语言译文另放在 i18n 里
   i18n?: GroupI18n
   force_openai_fast: boolean
+  force_openai_fast_oauth_only?: boolean
+  force_openai_ultrafast_oauth_only?: boolean
   force_openai_ultrafast: boolean
   free_openai_fast: boolean
   free_openai_ultrafast: boolean
@@ -715,6 +737,8 @@ export interface CodexModelsManifestConfig {
   enabled: boolean
   account_ids: number[]
   fallback_to_scheduler: boolean
+  // Keep upstream-hidden Codex automatic modes (codex-auto-*) in the manifest.
+  keep_hidden_auto_modes?: boolean
 }
 
 export type CompositeRouteMatchType = 'exact' | 'prefix'
@@ -869,6 +893,8 @@ export interface CreateGroupRequest {
   monthly_limit_usd?: number | null
   long_context_pricing_enabled?: boolean
   force_openai_fast?: boolean
+  force_openai_fast_oauth_only?: boolean
+  force_openai_ultrafast_oauth_only?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
   free_openai_ultrafast?: boolean
@@ -942,6 +968,8 @@ export interface UpdateGroupRequest {
   monthly_limit_usd?: number | null
   long_context_pricing_enabled?: boolean
   force_openai_fast?: boolean
+  force_openai_fast_oauth_only?: boolean
+  force_openai_ultrafast_oauth_only?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
   free_openai_ultrafast?: boolean
@@ -1024,6 +1052,7 @@ export interface ClaudeModel {
 }
 
 export interface Proxy {
+  initial_static_eligible?: boolean
   id: number
   name: string
   protocol: ProxyProtocol
@@ -1033,6 +1062,7 @@ export interface Proxy {
   username: string | null
   password?: string | null
   status: 'active' | 'inactive' | 'expired'
+  oauth_usage_today?: number // Automatic OAuth IP selections today (Asia/Shanghai)
   account_count?: number // Number of accounts using this proxy
   latency_ms?: number
   latency_status?: 'success' | 'failed'
@@ -1474,6 +1504,7 @@ export interface Account {
   opencode_go_usage?: OpenCodeGoUsageState
   // Extra fields including Codex usage, OpenAI compact capability, and model-level rate limits.
   extra?: (CodexUsageSnapshot & OpenAICompactState & {
+    model_whitelist_auto_sync?: { enabled: boolean }
     model_rate_limits?: Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>
     antigravity_credits_overages?: Record<string, { activated_at: string; active_until: string }>
     upstream_billing_provider?: 'new_api'
@@ -2554,6 +2585,7 @@ export interface UserErrorRequest {
 }
 
 export interface UserErrorRequestDetail extends UserErrorRequest {
+  request_id?: string
   reset_reason?: string
   error_body: string
   upstream_status_code?: number

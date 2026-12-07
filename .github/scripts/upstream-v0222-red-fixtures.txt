@@ -16,6 +16,7 @@ backend/internal/handler/openai_gateway_messages_pre_content_failover_test.go
 backend/internal/handler/openai_native_anthropic_endpoint_test.go
 backend/internal/handler/openai_page_context_test.go
 backend/internal/handler/openai_videos_test.go
+backend/internal/handler/user_auto_credit_handler_test.go
 backend/internal/server/routes/openai_videos_test.go
 backend/internal/service/openai_videos_test.go
 backend/internal/payment/provider/alipay_test.go
@@ -217,6 +218,7 @@ backend/internal/handler/model_plaza_currency_test.go
 # Context-rejection attribution tests require the candidate's native WS failure
 # marker. Historical RED overlays predate that field; candidate GREEN keeps it.
 backend/internal/handler/ops_context_rejection_test.go
+backend/internal/handler/ops_context_rejection_passthrough_test.go
 backend/internal/service/compat_context_rejection_test.go
 backend/internal/service/gateway_context_rejection_test.go
 backend/internal/service/openai_context_rejection_scheduler_test.go
@@ -323,3 +325,113 @@ backend/internal/handler/usage_handler_api_keys_range_test.go
 backend/internal/handler/usage_observer_test.go
 backend/internal/handler/usage_observer_error_test.go
 backend/internal/server/routes/usage_records_test.go
+
+# DeepSeek application tool APIs and file ownership fixtures need the matching production code.
+backend/internal/handler/deepseek_tools_proxy_test.go
+backend/internal/handler/deepseek_tools_test.go
+backend/internal/handler/openai_gateway_anthropic_file_owner_test.go
+backend/internal/pkg/apicompat/deepseek_web_tools_test.go
+backend/internal/repository/account_repo_deepseek_tools_test.go
+backend/internal/repository/gateway_cache_anthropic_file_owner_test.go
+backend/internal/repository/gateway_cache_deepseek_files_integration_test.go
+backend/internal/server/middleware/deepseek_tools_test.go
+backend/internal/server/routes/deepseek_tools_limits_test.go
+backend/internal/server/routes/gateway_issue1081_test.go
+backend/internal/server/routes/prompt_audit_route_coverage_test.go
+backend/internal/service/account_deepseek_tools_capability_test.go
+backend/internal/service/deepseek_file_owner_test.go
+backend/internal/service/deepseek_files_test.go
+backend/internal/service/deepseek_ocr_capture_test.go
+backend/internal/service/deepseek_recovery_projection_test.go
+backend/internal/service/deepseek_request_extensions_test.go
+backend/internal/service/deepseek_review_test.go
+backend/internal/service/deepseek_server_tool_use_test.go
+backend/internal/service/deepseek_tools_probe_test.go
+backend/internal/service/deepseek_tools_test.go
+backend/internal/service/deepseek_upstream_url_test.go
+backend/internal/service/gateway_websearch_block_filter_test.go
+backend/internal/service/model_pricing_resolver_test.go
+backend/internal/service/openai_standalone_context_boundaries_test.go
+
+# DeepSeek cumulative upload quota requires current gateway/config APIs.
+backend/internal/config/deepseek_file_quota_test.go
+backend/internal/service/deepseek_file_quota_test.go
+backend/internal/repository/gateway_cache_deepseek_file_quota_integration_test.go
+
+# Claude recovery terminal fixtures require the matching current gateway and handler helpers.
+backend/internal/handler/gateway_claude_recovery_terminal_test.go
+backend/internal/handler/gateway_claude_initial_safety_test.go
+
+# v0.2.27 independent imported fixtures; candidate GREEN retains every test.
+backend/internal/handler/admin/content_moderation_accounts_handler_test.go
+backend/internal/handler/admin/setting_handler_websearch_emulation_test.go
+backend/internal/handler/content_moderation_account_gate_test.go
+backend/internal/handler/dto/group_mapper_codex_manifest_test.go
+backend/internal/handler/no_account_error_test.go
+backend/internal/handler/openai_alpha_search_test.go
+backend/internal/handler/openai_gateway_credential_failover_test.go
+backend/internal/handler/openai_gateway_handler_test.go
+backend/internal/handler/openai_images_balance_test.go
+backend/internal/pkg/antigravity/system_notice_test.go
+backend/internal/pkg/apicompat/responses_to_anthropic_thinking_budget_test.go
+backend/internal/pkg/websearch/manager_testsearch_test.go
+backend/internal/pkg/websearch/tavily_test.go
+backend/internal/repository/content_moderation_accounts_unit_test.go
+backend/internal/repository/scheduler_cache_write_unit_test.go
+backend/internal/service/content_moderation_accounts_test.go
+backend/internal/service/content_moderation_cyber_test.go
+backend/internal/service/content_moderation_reminder_test.go
+backend/internal/service/content_moderation_runtime_cache_test.go
+backend/internal/service/content_moderation_test.go
+backend/internal/service/cyber_policy_allowlist_test.go
+backend/internal/service/gateway_model_availability_test.go
+backend/internal/service/gemini_messages_tool_schema_test.go
+backend/internal/service/grok_upstream_errors_test.go
+backend/internal/service/openai_alpha_search_test.go
+backend/internal/service/openai_codex_models_etag_test.go
+backend/internal/service/openai_codex_models_etag_ws_test.go
+backend/internal/service/openai_codex_models_keep_auto_modes_test.go
+backend/internal/service/openai_gateway_chat_session_id_test.go
+backend/internal/service/openai_gateway_failed_event_sanitize_test.go
+backend/internal/service/openai_gateway_grok_test.go
+backend/internal/service/openai_quota_manual_reset_test.go
+backend/internal/service/openai_quota_spark_window_test.go
+backend/internal/service/openai_responses_created_at_test.go
+backend/internal/service/openai_upstream_connection_reset_retry_test.go
+backend/internal/service/openai_ws_failed_event_safety_review_test.go
+backend/internal/service/openai_ws_http_bridge_history_test.go
+backend/internal/service/openai_ws_http_bridge_resume_test.go
+backend/internal/service/openai_ws_http_bridge_test.go
+backend/internal/service/openai_ws_string_input_test.go
+backend/internal/service/retry_after_test.go
+backend/internal/service/openai_ws_http_bridge_delivered_history_test.go
+backend/internal/service/upstream_v0227_fork_test.go
+
+# Later model-switch case depends on the candidate WS harness field.
+backend/internal/handler/openai_gateway_ws_model_conflict_test.go
+
+# PR1147 review regressions are absent from the fixed recovery baselines.
+# Complete old source overlays lack RecordCodexModelsManifestETag and, on older
+# snapshots, the account-aware moderation constructor. Keep these independent
+# fixtures in candidate GREEN and selective overlays with the current seams.
+backend/internal/handler/content_moderation_ws_rpm_test.go
+backend/internal/handler/openai_codex_models_etag_ws_test.go
+
+# PR1168 payload fixtures require the new admission/transport/metering contract.
+# Exact dependency set for historical production overlays only; current GREEN
+# and the dedicated payload RED/GREEN run every new assertion.
+backend/internal/handler/gateway_anthropic_true_passthrough_test.go
+backend/internal/repository/http_upstream_payload_test.go
+backend/internal/service/gateway_anthropic_payload_test.go
+backend/internal/service/gateway_anthropic_payload_admission_test.go
+
+# PR1167 ops wire-status assertions need the matching OpsInsertErrorLogInput.
+# Restore the pinned historical fixture only in full old-source overlays;
+# current GREEN retains every assertion. This shared list is its sole owner.
+backend/internal/handler/ops_error_logger_test.go
+
+# QQ Connect fixtures depend on the new QQ config and callback handlers.
+# Restore/remove these only in historical source overlays; current GREEN keeps them.
+backend/internal/handler/auth_qq_error_test.go
+backend/internal/handler/auth_qq_oauth_test.go
+backend/internal/handler/admin/setting_handler_qq_test.go

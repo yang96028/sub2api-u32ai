@@ -61,6 +61,9 @@ func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 	body []byte,
 	_ *ParsedRequest,
 ) (*ForwardResult, error) {
+	if err := account.ValidateInitialProxy(); err != nil {
+		return nil, err
+	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
@@ -72,6 +75,7 @@ func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 		return nil, err
 	}
 
+	body = filterDeepSeekRequest(body, account)
 	var request apicompat.ChatCompletionsRequest
 	if json.Unmarshal(body, &request) != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
@@ -115,6 +119,9 @@ func (s *AntigravityGatewayService) ForwardAsResponses(
 	body []byte,
 	_ *ParsedRequest,
 ) (*ForwardResult, error) {
+	if err := account.ValidateInitialProxy(); err != nil {
+		return nil, err
+	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
@@ -126,6 +133,7 @@ func (s *AntigravityGatewayService) ForwardAsResponses(
 		return nil, err
 	}
 
+	body = filterDeepSeekRequest(body, account)
 	var request apicompat.ResponsesRequest
 	if json.Unmarshal(body, &request) != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")

@@ -1,4 +1,19 @@
 export default {
+  oauthPool: {
+    removeMissing: '清理 {count} 条已删除代理引用',
+    title: 'OAuth 账号代理池', manage: '在 IP 管理中维护', summary: 'OAuth 账号代理池 · {count} 条',
+    assignmentHint: '新 OAuth 账号使用 IP 管理中的代理池。北京时间每天每个 IP 只分配一次，无可用 IP 时停止分配，禁止直连和回退。',
+    empty: '代理池为空，请先在 IP 管理中加入静态公网代理。',
+    allProxies: '全部代理', member: 'OAuth 代理池', loadingFailed: 'OAuth 代理池读取失败，请刷新后重试。',
+    addSelected: '将选中项加入 OAuth 池', removeSelected: '将选中项移出 OAuth 池',
+    addFiltered: '将当前筛选加入 OAuth 池', removeFiltered: '将当前筛选移出 OAuth 池',
+    actionHint: '搜索或筛选后可直接批量加入、移出；也可操作列表中已选的代理。仅允许有效静态公网 IP，禁止代理回退。若批量操作期间代理发生变化，请刷新后再次操作以包含可能遗漏的匹配项。',
+    noEligible: '当前范围没有可加入的有效静态代理。', emptyEnabled: '代理分配已开启，不能移出最后一个代理；请先关闭自动配置中的代理分配。',
+    saved: 'OAuth 代理池已更新，共 {count} 条。', saveFailed: '保存失败，请刷新后重试；现有池成员不会被清空。',
+  },
+
+  staticProxy: { todayCount: '当日 OAuth 使用次数', todayHint: '按北京时间统计自动配置选中 IP 的次数：授权准备与新账号分配分别计数；已提交的授权准备即使失败或预约过期也保留次数。相同 IP 的代理条目共享计数，次日归零；从启用此版本后开始记录。', proxy: '代理 IP', boundCount: '绑定账号数', enable: '自动配置代理 IP', hint: '仅用于所选平台的新 OAuth 账号。从 IP 管理中的 OAuth 账号代理池中随机选择北京时间当天未使用的 IP；同一天每个 IP 只能选择一次，次日可再次使用。当天 IP 用尽时停止分配，请先补充 IP 代理池再添加 OAuth 账号。代理绑定与账号创建一并保存后才允许调度或探测；无有效代理时创建失败，禁止直连和代理回退。已有账号不变。 远程 2FA 先完成授权，导入账号时再绑定业务代理；本地 Worker 必须先绑定再授权。 使用独立出口的 292 门票采集、借票和托管授权也会被阻止；此时需使用兼容静态代理的账号路径。', loadFailed: '代理池加载失败，已选项会保留。', bindings: '{count} 个绑定账号', unavailable: '当前不可用（不会用于分配）', empty: '没有可用静态代理，请先在代理管理中添加并关闭回退。', select: '请先在 IP 管理中加入至少一个静态代理。' },
+  rpm: { label: 'RPM 限制', hint: 'OpenAI OAuth 首次配置时写入账号，默认 200；0 表示关闭。仅在启用首次配置后应用于新建或导入账号，不修改已有账号。', invalid: 'RPM 限制须为 0–10000 的整数' },
   apikeyDisposition: {
     timerSource: 'OAuth 首次配置自动处置',
     superseded: '账号已变更或配对关闭未执行，已跳过自动处置',
@@ -60,7 +75,7 @@ export default {
     errors: { accounts_unavailable: '账号状态读取失败。', metric_unavailable: '监控指标读取失败。', account_enable_failed: '部分兜底账号开启失败，请检查账号状态。' }
   },
  degradation: {
-  "independentScope": "429 触发统计与复测只看实际转发到 Sol、Astra 的请求，每个账号和模型取最近一小时内最多 200 个业务样本。复测确认后执行下方勾选的账号处置动作。启用模型限制时，按保留模型白名单更新账号映射。",
+  "independentScope": "429 触发统计与复测只看实际转发到 Sol、Astra 的请求，排除 gpt-6-sol：该模型自身的 429 限流不作为降智依据。每个账号和模型取最近一小时内最多 200 个业务样本。复测确认后执行下方勾选的账号处置动作。启用模型限制时，按保留模型白名单更新账号映射。",
   "independentSamples": "最少业务请求样本（20–200）",
   "independentHint": "启用后，业务 429 达到阈值会对原账号和模型发起复测。只有同一轮复测连续 5 次收到上游 HTTP 429，才执行降智后处置。超时、空答、截断和正文里的数字 429 都不能计入连续 429。",
   "independentEnable": "达到 429 阈值后自动复测",

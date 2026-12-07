@@ -121,6 +121,17 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 
 // Forward 转发请求到Claude API
 func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, parsed *ParsedRequest) (result *ForwardResult, err error) {
+	if err := account.ValidateInitialProxy(); err != nil {
+		return nil, err
+	}
+	defer func() {
+		// Neither native reader may replenish a consumed recovery budget through
+		// an outer same-account retry or account switch.
+		var failoverErr *UpstreamFailoverError
+		if claudeToolRecoveryResent(c) && errors.As(err, &failoverErr) {
+			failoverErr.NextAccountAction = NextAccountStop
+		}
+	}()
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
@@ -144,7 +155,39 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if parsed == nil {
 		return nil, fmt.Errorf("parse request: empty request")
 	}
+	if account.IsAnthropicPayloadPassthroughEnabled() {
+		// Authentication, group admission and moderation above still apply. Body
+		// preparation, model aliases and emulation belong only to compatibility mode.
+		if c != nil {
+			policy := s.evaluateBetaPolicy(ctx, c.GetHeader("anthropic-beta"), account, parsed.Model)
+			if policy.blockErr != nil {
+				return nil, policy.blockErr
+			}
+			for token := range policy.filterSet {
+				if containsBetaToken(c.GetHeader("anthropic-beta"), token) {
+					return nil, &BetaBlockedError{Message: "Anthropic passthrough cannot remove a beta token required by the configured policy"}
+				}
+			}
+		}
+		beginUpstreamResponseModelObservation(c)
+		result, err := s.forwardAnthropicAPIKeyPassthroughWithInput(ctx, c, account, anthropicPassthroughForwardInput{
+			Body: parsed.Body.Bytes(), Parsed: parsed, RequestModel: parsed.Model,
+			OriginalModel: parsed.Model, RequestStream: parsed.Stream, StartTime: startTime,
+		})
+		if result != nil {
+			result.ServiceTier = anthropicSpeedServiceTier(account, parsed.Speed, parsed.Model)
+			if account.IsCacheTTLBillingFromRequestEnabled() {
+				result.RequestedCacheTTL = requestedAnthropicCacheTTL(bytes.TrimPrefix(parsed.Body.Bytes(), []byte{0xef, 0xbb, 0xbf}))
+			}
+		}
+		return result, err
+	}
 	// API-key mappings and OAuth native IDs are resolved before mimicry.
+	if body := filterDeepSeekRequest(parsed.Body.Bytes(), account); !bytes.Equal(body, parsed.Body.Bytes()) {
+		if err := parsed.ReplaceBody(body); err != nil {
+			return nil, err
+		}
+	}
 	validationModel := parsed.Model
 	if account != nil {
 		if account.IsBedrock() {
@@ -195,7 +238,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 				passthroughModel = mappedModel
 			}
 		}
-		return s.forwardAnthropicAPIKeyPassthroughWithInput(ctx, c, account, anthropicPassthroughForwardInput{
+		return s.forwardAnthropicAPIKeyCompatibilityWithInput(ctx, c, account, anthropicPassthroughForwardInput{
 			Body:          passthroughBody,
 			Parsed:        parsed,
 			RequestModel:  passthroughModel,
@@ -414,7 +457,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	// (emulation-synthesized server_tool_use / web_search_tool_result always;
 	// genuine ones additionally for passback-required upstreams). See
 	// FilterWebSearchHistoryBlocks. reqModel 此时已是映射后的模型 ID。
-	if err := replaceBody(FilterWebSearchHistoryBlocks(body, reqModel)); err != nil {
+	if err := replaceBody(FilterWebSearchHistoryBlocks(body, reqModel, account)); err != nil {
 		return nil, err
 	}
 	// Pre-filter: remove thinking blocks with missing/invalid signatures before forwarding.
@@ -445,6 +488,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	// Detached billing tasks still persist any usage observed before disconnect.
 	// 重试循环
 	var resp *http.Response
+	var recoveryRequest *http.Request
 	lastWireBody := body
 	retryStart := time.Now()
 	retriedRotatedToken := false
@@ -456,6 +500,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		}
 		// 记录本次实际发送的 wire body；只有请求成功后才写回 ParsedRequest，避免 400 retry 基于已签名 CCH 再改写。
 		lastWireBody = wireBody
+		recoveryRequest = upstreamReq
 
 		// 发送请求
 		resp, err = s.httpUpstream.DoWithTLS(upstreamReq, proxyURL, account.ID, account.Concurrency, tlsProfile)
@@ -551,6 +596,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 							if retryResp.StatusCode < 400 {
 								// 重试请求被上游接受后同步 ParsedRequest，保证 usage/日志看到真实请求体。
 								lastWireBody = retryWireBody
+								recoveryRequest = retryReq
 								if err := replaceBody(retryWireBody); err != nil {
 									_ = retryResp.Body.Close()
 									return nil, err
@@ -582,7 +628,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 									}(),
 								})
 								msg2 := extractUpstreamErrorMessage(retryRespBody)
-								if looksLikeToolSignatureError(msg2) && time.Since(retryStart) < maxRetryElapsed {
+								if looksLikeToolSignatureError(msg2) && time.Since(retryStart) < maxRetryElapsed && newClaudeRecoveryPolicy(account, body) == nil {
 									logger.LegacyPrintf("service.gateway", "Account %d: signature retry still failing and looks tool-related, retrying with tool blocks downgraded", account.ID)
 									filteredBody2 := FilterSignatureSensitiveBlocksForRetry(body, reqModel)
 									retryReq2, retryWireBody2, buildErr2 := s.buildUpstreamRequest(ctx, c, account, filteredBody2, token, tokenType, reqModel, reqStream, shouldMimicClaudeCode)
@@ -593,6 +639,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 											if retryResp2.StatusCode < 400 {
 												// 二阶段工具块降级成功时也必须更新当前 body。
 												lastWireBody = retryWireBody2
+												recoveryRequest = retryReq2
 												if err := replaceBody(retryWireBody2); err != nil {
 													_ = retryResp2.Body.Close()
 													return nil, err
@@ -675,6 +722,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 								if budgetRetryResp.StatusCode < 400 {
 									// budget 修正请求成功后，ParsedRequest 也要描述被接受的修正版。
 									lastWireBody = budgetWireBody
+									recoveryRequest = budgetRetryReq
 									if err := replaceBody(budgetWireBody); err != nil {
 										_ = budgetRetryResp.Body.Close()
 										return nil, err
@@ -914,13 +962,30 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	var firstTokenMs *int
 	var clientDisconnect bool
 	if reqStream {
+		var recoveryResult *streamingResult
+		var recoveryErr error
+		resp, recoveryResult, recoveryErr = prepareClaudeToolRecovery(ctx, c, account, lastWireBody, resp, s.resendClaudeRecovery(recoveryRequest, account, proxyURL), anthropicNativeStreamInterval(s.cfg))
+		if recoveryErr != nil {
+			return partialStreamUsageResult(c, resp, recoveryResult, originalModel, mappedModel, startTime, recoveryErr), recoveryErr
+		}
 		writerSizeBeforeStream := c.Writer.Size()
 		streamResult, err := s.handleStreamingResponse(ctx, resp, c, account, startTime, originalModel, reqModel, shouldMimicClaudeCode)
+		recordClaudeRecoveryFinal(c, account, streamResult)
 		if err != nil {
 			var sseErr *sseStreamErrorEventError
 			if errors.As(err, &sseErr) {
+				if isAnthropicStructuredSafetyRejection([]byte(sseErr.RawData)) {
+					// A safety rejection is terminal even on the first attempt and
+					// when notifying the client failed. Do not apply account policy.
+					return partialStreamUsageResult(c, resp, streamResult, originalModel, mappedModel, startTime, err), err
+				}
 				policyErr := s.sseStreamErrorEventFailover(ctx, c, account, resp, sseErr.RawData, reqModel, c.Writer.Size() != writerSizeBeforeStream)
 				partial := partialStreamUsageResult(c, resp, streamResult, originalModel, mappedModel, startTime, err)
+				if claudeToolRecoveryResent(c) {
+					// Retain the semantic error (also after a failed notification)
+					// instead of turning the terminal attempt into another failover.
+					return partial, err
+				}
 				if partial != nil || c.Writer.Size() != writerSizeBeforeStream {
 					return partial, errors.New("stream usage incomplete: upstream semantic stream failure")
 				}
@@ -1121,6 +1186,17 @@ func (s *GatewayService) isStickyAccountUpstreamRestricted(ctx context.Context, 
 	return s.isUpstreamModelRestrictedByChannel(ctx, *groupID, account, requestedModel)
 }
 
+// Only explicit structured types establish this terminal boundary. Message text
+// and unrelated provider errors retain their existing retry policy.
+func isAnthropicStructuredSafetyRejection(body []byte) bool {
+	switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "error.type").String())) {
+	case "cyber_policy", "content_policy_violation", "content_policy_error", "safety_error", "safety_violation":
+		return true
+	default:
+		return false
+	}
+}
+
 // anthropicStreamErrorStatus 把 Claude SSE error.type 映射到临时不可调度规则使用的状态码。
 // 无法识别的类型返回 0，避免用臆造状态码误匹配规则。
 func anthropicStreamErrorStatus(body []byte) int {
@@ -1154,7 +1230,25 @@ func (s *GatewayService) sseStreamErrorEventFailover(ctx context.Context, c *gin
 	if errorType == "stream_incomplete" {
 		semanticStatus = http.StatusBadGateway
 	}
-	if !outputStarted && errorType == "overloaded_error" {
+	walletFailure := false
+	if account != nil && resp != nil {
+		kind, _ := classifyAccountOpsFailure(account.Platform, semanticStatus, resp.Header, body)
+		walletFailure = kind == "balance_low"
+	}
+	if walletFailure {
+		// Relays can report wallet errors under unrecognised SSE error types.
+		// Reuse explicit temporary rules with the existing semantic 403; never
+		// turn this observation into a permanent/manual schedulable mutation.
+		// Pool accounts also honour explicit rules, as in CheckErrorPolicy.
+		if s != nil && s.rateLimitService != nil && s.rateLimitService.accountRepo != nil && account.ShouldHandleErrorCode(semanticStatus) {
+			policyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if outputStarted {
+				policyCtx = withTempUnschedStreamPhase(policyCtx, tempUnschedPhaseMidStreamOptIn)
+			}
+			_ = s.rateLimitService.attemptTempUnschedulable(policyCtx, account, semanticStatus, body, model)
+		}
+	} else if !outputStarted && errorType == "overloaded_error" {
 		semanticStatus = 529
 		syntheticResp := &http.Response{
 			StatusCode: semanticStatus,

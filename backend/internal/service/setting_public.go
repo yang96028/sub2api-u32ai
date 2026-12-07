@@ -253,7 +253,9 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyUsageShowCacheRateToUsers,
 		SettingKeyUsageShowUpstreamResponseModelToUsers,
 	}
+	keys = append(keys, siteThemeSettingKeys()...)
 
+	keys = append(keys, qqConnectSettingKeys...)
 	settings, err := s.settingRepo.GetMultiple(ctx, keys)
 	if err != nil {
 		return nil, fmt.Errorf("get public settings: %w", err)
@@ -265,6 +267,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 	} else {
 		linuxDoEnabled = s.cfg != nil && s.cfg.LinuxDo.Enabled
 	}
+	qq := s.qqConnectConfig(settings)
 	dingTalkEnabled := false
 	if raw, ok := settings[SettingKeyDingTalkConnectEnabled]; ok {
 		dingTalkEnabled = raw == "true"
@@ -350,6 +353,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		CustomMenuItems:                     settings[SettingKeyCustomMenuItems],
 		CustomEndpoints:                     settings[SettingKeyCustomEndpoints],
 		LinuxDoOAuthEnabled:                 linuxDoEnabled,
+		QQOAuthEnabled:                      qq.Enabled && qq.Validate() == nil,
 		DingTalkOAuthEnabled:                dingTalkEnabled,
 		WeChatOAuthEnabled:                  weChatEnabled,
 		WeChatOAuthOpenEnabled:              weChatOpenEnabled,
@@ -400,6 +404,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		UsageShowCacheRate:                    settings[SettingKeyUsageShowCacheRate] != "false",
 		UsageShowCacheRateToUsers:             settings[SettingKeyUsageShowCacheRateToUsers] == "true",
 		UsageShowUpstreamResponseModelToUsers: settings[SettingKeyUsageShowUpstreamResponseModelToUsers] == "true",
+		SiteTheme:                             parseSiteThemeSettings(settings),
 	}, nil
 }
 
@@ -683,6 +688,7 @@ type PublicSettingsInjectionPayload struct {
 	CustomMenuItems                     json.RawMessage          `json:"custom_menu_items"`
 	CustomEndpoints                     json.RawMessage          `json:"custom_endpoints"`
 	LinuxDoOAuthEnabled                 bool                     `json:"linuxdo_oauth_enabled"`
+	QQOAuthEnabled                      bool                     `json:"qq_oauth_enabled"`
 	DingTalkOAuthEnabled                bool                     `json:"dingtalk_oauth_enabled"`
 	WeChatOAuthEnabled                  bool                     `json:"wechat_oauth_enabled"`
 	WeChatOAuthOpenEnabled              bool                     `json:"wechat_oauth_open_enabled"`
@@ -738,6 +744,12 @@ type PublicSettingsInjectionPayload struct {
 	UsageShowCacheRate                    bool `json:"usage_show_cache_rate"`
 	UsageShowCacheRateToUsers             bool `json:"usage_show_cache_rate_to_users"`
 	UsageShowUpstreamResponseModelToUsers bool `json:"usage_show_upstream_response_model_to_users"`
+	// Site theme: allowlisted names only; the frontend maps them to built-in palettes.
+	ThemePrimary     string  `json:"theme_primary"`
+	ThemeNeutral     string  `json:"theme_neutral"`
+	ThemeRadius      float64 `json:"theme_radius"`
+	ThemeFont        string  `json:"theme_font"`
+	ThemeDefaultMode string  `json:"theme_default_mode"`
 }
 
 // GetPublicSettingsForInjection returns public settings in a format suitable for HTML injection.
@@ -788,6 +800,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		CustomMenuItems:                     filterUserVisibleMenuItems(settings.CustomMenuItems),
 		CustomEndpoints:                     safeRawJSONArray(settings.CustomEndpoints),
 		LinuxDoOAuthEnabled:                 settings.LinuxDoOAuthEnabled,
+		QQOAuthEnabled:                      settings.QQOAuthEnabled,
 		DingTalkOAuthEnabled:                settings.DingTalkOAuthEnabled,
 		WeChatOAuthEnabled:                  settings.WeChatOAuthEnabled,
 		WeChatOAuthOpenEnabled:              settings.WeChatOAuthOpenEnabled,
@@ -833,6 +846,11 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		UsageShowCacheRate:                    settings.UsageShowCacheRate,
 		UsageShowCacheRateToUsers:             settings.UsageShowCacheRateToUsers,
 		UsageShowUpstreamResponseModelToUsers: settings.UsageShowUpstreamResponseModelToUsers,
+		ThemePrimary:                          settings.SiteTheme.Primary,
+		ThemeNeutral:                          settings.SiteTheme.Neutral,
+		ThemeRadius:                           settings.SiteTheme.Radius,
+		ThemeFont:                             settings.SiteTheme.Font,
+		ThemeDefaultMode:                      settings.SiteTheme.DefaultMode,
 	}, nil
 }
 

@@ -23,6 +23,14 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['QQ Connect login', NEW_FEATURE_NOTICES.qqConnectLogin],
+    ['upstream declared rate guard', NEW_FEATURE_NOTICES.upstreamCostGuard],
+    ['customer theme presets', NEW_FEATURE_NOTICES.customerThemes],
+    ['moderation excluded accounts', NEW_FEATURE_NOTICES.moderationExcludedAccounts],
+    ['Codex hidden automatic modes', NEW_FEATURE_NOTICES.codexHiddenAutoModes],
+    ['account scheduling thresholds', NEW_FEATURE_NOTICES.accountSchedulingThresholds],
+    ['error request insights', NEW_FEATURE_NOTICES.errorRequestInsights],
+    ['operations error report details', NEW_FEATURE_NOTICES.opsErrorReportDetails],
     ['non-streaming group protection', NEW_FEATURE_NOTICES.groupNonStreamAntiDistillation],
     ['Resend email provider', NEW_FEATURE_NOTICES.resendEmailProvider],
     ['channelResponseModel', NEW_FEATURE_NOTICES.channelResponseModel],
@@ -40,6 +48,7 @@ describe('NewFeatureBadge', () => {
     ['user live load', NEW_FEATURE_NOTICES.userLiveLoad],
     ['usage records API', NEW_FEATURE_NOTICES.usageRecordsApi],
     ['Free UltraFast', NEW_FEATURE_NOTICES.groupFreeUltrafast],
+    ['OAuth-only forced Fast / UltraFast', NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly],
     ['force UltraFast', NEW_FEATURE_NOTICES.groupForceUltrafast],
     ['passthrough model filter', NEW_FEATURE_NOTICES.passthroughModelFilter],
     ['Vertex multi-region', NEW_FEATURE_NOTICES.vertexMultiRegion],
@@ -60,6 +69,7 @@ describe('NewFeatureBadge', () => {
     ['account operations OAuth lifecycle', NEW_FEATURE_NOTICES.accountOpsOAuthLifecycle],
     ['account balance notification', NEW_FEATURE_NOTICES.accountOpsBalanceNotification],
     ['OpenAI cache write TTL', NEW_FEATURE_NOTICES.openaiCacheWriteTTL12h],
+    ['model whitelist sync', NEW_FEATURE_NOTICES.modelWhitelistAutoSync],
     ['EasyPay refund code', NEW_FEATURE_NOTICES.easyPayRefundSuccessCode],
     ['payment provider fees', NEW_FEATURE_NOTICES.paymentProviderFees],
     ['settings save dock', NEW_FEATURE_NOTICES.settingsSaveDock],
@@ -82,6 +92,8 @@ describe('NewFeatureBadge', () => {
     ['Ciallo manual greeting test', NEW_FEATURE_NOTICES.ciallo],
     ['AI operations proposal cancellation', NEW_FEATURE_NOTICES.aiOpsProposalCancel],
     ['400 encrypted history recovery', NEW_FEATURE_NOTICES.openai400OmitEncryptedHistory],
+    ['managed IP whitelist', NEW_FEATURE_NOTICES.ipRiskManagedWhitelist],
+    ['IP access records tab', NEW_FEATURE_NOTICES.ipRiskAccessRecords],
   ])('keeps %s dismissal shared and persistent across feature announcements', async (_feature, noticeId) => {
     const pinia = createPinia()
     setActivePinia(pinia)

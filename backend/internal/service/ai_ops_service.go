@@ -57,7 +57,8 @@ func (s *OpsService) StartAIOpsController(ctx context.Context) {
 	s.aiOpsDone = done
 	go func() {
 		defer close(done)
-		ticker := time.NewTicker(time.Minute)
+		ticker := time.NewTicker(15 * time.Second)
+		lastLegacyTick := time.Time{}
 		defer ticker.Stop()
 		for {
 			select {
@@ -65,9 +66,17 @@ func (s *OpsService) StartAIOpsController(ctx context.Context) {
 				return
 			case <-ticker.C:
 			}
-			if !s.AIOpsControlEnabled() {
+			emergencyCtx, emergencyCancel := context.WithTimeout(workerCtx, 12*time.Second)
+			if emergency, e := s.AIOpsEmergencyRepository(); e == nil {
+				if e = emergency.AIOpsEmergencyTick(emergencyCtx, s.AIOpsControlEnabled(), s.GetAIOpsFoundation); e != nil {
+					slog.Warn("AI emergency cycle deferred")
+				}
+			}
+			emergencyCancel()
+			if !s.AIOpsControlEnabled() || time.Since(lastLegacyTick) < time.Minute {
 				continue
 			}
+			lastLegacyTick = time.Now()
 			cycleCtx, cycleCancel := context.WithTimeout(workerCtx, 20*time.Second)
 			// Reconcile even when halted: halting new writes must not discard
 			// unknown outcomes, propagation checks or preauthorized compensation.

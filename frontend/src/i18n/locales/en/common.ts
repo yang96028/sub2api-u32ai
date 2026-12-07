@@ -1,5 +1,6 @@
 export default {
   common: {
+    retry: 'Retry',
     qwenPlatformHint: 'Qwen uses OpenAI-compatible APIs with separate platform statistics. Existing OpenAI accounts and groups are not migrated automatically.',
     qwenCache: {
       title: 'Qwen cache and sessions',
@@ -188,6 +189,24 @@ export default {
 
   // Navigation
   nav: {
+    customerSummary: {
+      knownDayBoundary: 'Calendar day · {timezone} {offset}',
+      title: 'Account summary',
+      balance: 'Balance',
+      today: 'Today’s actual cost',
+      dayBoundary: 'Calendar day in server statistics timezone (zone not returned)',
+      updated: 'Summary updated {time}',
+      notLoaded: 'Summary not loaded',
+      refresh: 'Refresh spending summary',
+      stale: 'Showing the last successful snapshot; refresh pending.',
+    },
+    customerWorkspace: 'Workspace & keys',
+    customerTools: 'Connect & tools',
+    customerAccount: 'Billing & account',
+    customerSupport: 'Status, news & support',
+    customerConnect: 'Connect hub',
+    customerBilling: 'Billing overview',
+
     dashboard: 'Dashboard',
     announcements: 'Announcements',
     apiKeys: 'API Keys',
@@ -346,6 +365,13 @@ export default {
       completing: 'Completing registration…',
       completeRegistrationFailed: 'Registration failed. Please check your invitation code and try again.'
     },
+    qq: {
+      signIn: 'Sign in with QQ',
+      callbackTitle: 'Signing you in with QQ',
+      callbackProcessing: 'Completing QQ sign-in, please wait…',
+      callbackHint: 'If you are not redirected automatically, return to the login page and try again.',
+      callbackMissingToken: 'The sign-in token is missing. Please sign in with QQ again.',
+    },
     dingtalk: {
       signIn: 'Continue with DingTalk',
       callbackTitle: 'Signing you in with DingTalk',
@@ -422,6 +448,7 @@ export default {
       wechatNotConfigured: 'WeChat sign-in is not configured yet.'
     },
     linuxdoCallbackPageTitle: 'LinuxDo Sign-In Callback',
+    qqCallbackPageTitle: 'QQ Sign-In Callback',
     dingtalkCallbackPageTitle: 'DingTalk Sign-In Callback',
     dingtalkProviderName: 'DingTalk',
     oidcCallbackPageTitle: 'OIDC Sign-In Callback',

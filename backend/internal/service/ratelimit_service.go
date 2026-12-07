@@ -560,7 +560,7 @@ func (s *RateLimitService) handleUpstreamErrorAfterStreakReset(ctx context.Conte
 			authAccount = resolved
 		}
 		// OpenAI: token_invalidated / token_revoked 表示 token 被永久作废（非过期），直接标记 error
-		openai401Code := extractUpstreamErrorCode(responseBody)
+		openai401Code := strings.ToLower(strings.TrimSpace(extractUpstreamErrorCode(responseBody)))
 		if authAccount.Platform == PlatformOpenAI && (openai401Code == "token_invalidated" || openai401Code == "token_revoked") {
 			msg := "Token revoked (401): account authentication permanently revoked"
 			if upstreamMsg != "" {
@@ -577,6 +577,26 @@ func (s *RateLimitService) handleUpstreamErrorAfterStreakReset(ctx context.Conte
 				msg = "Unauthorized (401): " + upstreamMsg
 			}
 			s.handleAuthError(ctx, authAccount, msg)
+			shouldDisable = true
+			break
+		}
+		if handled, disabled := s.markOpenAIRecoverableAuth(ctx, authAccount, headers, responseBody); handled {
+			shouldDisable = disabled
+			break
+		}
+		// These explicit credential rejections have no supported refresh recovery
+		// classification. Keep them visible as errors even when a refresh token
+		// exists; the old OAuth cooldown would leave rejected credentials active.
+		if authAccount.Platform == PlatformOpenAI &&
+			(openai401Code == "invalid_credentials" || openai401Code == "credential_invalid" ||
+				openai401Code == "invalid_api_key" || openai401Code == "api_key_disabled") &&
+			isOpenAIExplicitAccountCredential401(statusCode, headers, responseBody) {
+			if authAccount.Type == AccountTypeOAuth && s.tokenCacheInvalidator != nil {
+				if err := s.tokenCacheInvalidator.InvalidateToken(ctx, authAccount); err != nil {
+					slog.Warn("oauth_401_invalidate_cache_failed", "account_id", authAccount.ID, "error", err)
+				}
+			}
+			s.handleAuthError(ctx, authAccount, "Authentication failed (401): account credentials rejected")
 			shouldDisable = true
 			break
 		}
@@ -2037,7 +2057,15 @@ func parseOpenAIRateLimitResetTime(body []byte) *int64 {
 		return nil
 	}
 
-	errObj, ok := parsed["error"].(map[string]any)
+	errorValue, present := parsed["error"]
+	if !present && parsed["type"] == "response.failed" {
+		// HTTP 200 SSE failures carry the same quota error one level down.
+		// An explicit top-level error, including null or an unknown type, wins.
+		if response, ok := parsed["response"].(map[string]any); ok {
+			errorValue = response["error"]
+		}
+	}
+	errObj, ok := errorValue.(map[string]any)
 	if !ok {
 		return nil
 	}
